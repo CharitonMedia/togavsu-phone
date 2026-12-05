@@ -1,0 +1,284 @@
+package phone
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"path"
+	"strings"
+	"time"
+)
+
+func (s *Server) static(w http.ResponseWriter, r *http.Request) {
+	name := path.Base(r.PathValue("name"))
+	b, err := pagesFS.ReadFile("pages/" + name)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	switch {
+	case strings.HasSuffix(name, ".css"):
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+	case strings.HasSuffix(name, ".js"):
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	}
+	_, _ = w.Write(b)
+}
+
+func (s *Server) pageBase(r *http.Request, v viewer, title string) (pageData, error) {
+	providers, err := s.providersLinked(r.Context(), contractPhone)
+	if err != nil {
+		return pageData{}, err
+	}
+	has := len(providers) > zero
+	d := pageData{
+		Title:       title,
+		HasProvider: has,
+		Providers:   providers,
+		Viewer:      v,
+		NoProvider:  noProviderMessage,
+	}
+	if !has {
+		d.Message = noProviderMessage
+	}
+	loc, _ := r.Context().Value(zoneKey{}).(*time.Location)
+	if loc != nil {
+		d.Zone = loc.String()
+	}
+	d.MeetingProviders, err = s.providersLinked(r.Context(), contractMeetings)
+	if err != nil {
+		return pageData{}, err
+	}
+	d.Classes = numberClasses
+
+	return d, nil
+}
+
+func (s *Server) decorateCalls(r *http.Request, v viewer, calls []callView) []callView {
+	loc, _ := r.Context().Value(zoneKey{}).(*time.Location)
+	if loc == nil {
+		return calls
+	}
+	for i := range calls {
+		raw := calls[i].StartedAt
+		if t, err := time.Parse(time.RFC3339Nano, raw); err == nil {
+			calls[i].Started = formatLocal(t, loc)
+			calls[i].StartedAt = t.In(loc).Format(time.RFC3339)
+		} else if t, err := time.Parse(time.RFC3339, raw); err == nil {
+			calls[i].Started = formatLocal(t, loc)
+			calls[i].StartedAt = t.In(loc).Format(time.RFC3339)
+		}
+	}
+	return calls
+}
+
+func (s *Server) callsPage(w http.ResponseWriter, r *http.Request, v viewer) {
+	d, err := s.pageBase(r, v, "Calls")
+	if err != nil {
+		s.handleErr(w, err)
+		return
+	}
+	if d.HasProvider {
+		callRequest := pageRequest(r, "calls_cursor")
+		calls, err := s.visibleCalls(callRequest.Context(), nil)
+		if err != nil {
+			s.handleErr(w, err)
+			return
+		}
+		for _, c := range calls {
+			if !c.Backfilled && (c.TriageState == triagePending || c.TriageState == triageOrphan) {
+				d.Calls = append(d.Calls, c)
+			}
+			for _, a := range c.Artifacts {
+				if a.Status != artifactFiled {
+					d.Pending = append(d.Pending, c)
+					break
+				}
+			}
+		}
+		d.Next = nextPage(callRequest, v, "calls_cursor")
+		d.Calls = s.decorateCalls(r, v, d.Calls)
+		d.Pending = s.decorateCalls(r, v, d.Pending)
+	}
+	meetingRequest := pageRequest(r, "meetings_cursor")
+	d.Meetings, err = s.listMeetings(meetingRequest.Context(), "", true)
+	d.NextMeetings = nextPage(meetingRequest, v, "meetings_cursor")
+	if err != nil {
+		s.handleErr(w, err)
+		return
+	}
+	d.Health, err = s.health(r.Context())
+	if err != nil {
+		s.handleErr(w, err)
+		return
+	}
+	s.render(w, "calls.html", d)
+}
+
+func (s *Server) softphonePage(w http.ResponseWriter, r *http.Request, v viewer) {
+	d, err := s.pageBase(r, v, "Softphone")
+	if err != nil {
+		s.handleErr(w, err)
+		return
+	}
+	if d.HasProvider {
+		soft, err := s.softphone(r.Context())
+		if err != nil {
+			if providerChoiceRequired(err) {
+				d.Message = "Choose a phone provider."
+			} else if unsupported(err) {
+				d.Message = "This provider does not offer an embedded softphone. Use its phone application."
+			} else {
+				s.handleErr(w, err)
+				return
+			}
+		} else {
+			d.Softphone = &soft
+		}
+
+	}
+	s.render(w, "softphone.html", d)
+}
+
+func (s *Server) adminPage(w http.ResponseWriter, r *http.Request, v viewer) {
+	d, err := s.pageBase(r, v, "Phone admin")
+	if err != nil {
+		s.handleErr(w, err)
+		return
+	}
+	if d.HasProvider {
+		var staff struct {
+			Users []map[string]string `json:"users"`
+		}
+		if err := s.callContract(r.Context(), contractPhone, "staff_mapping", map[string]any{}, &staff); err != nil {
+			if providerChoiceRequired(err) {
+				d.Message = "Choose a phone provider."
+			} else {
+				s.handleErr(w, err)
+				return
+			}
+		}
+		d.Staff = staff.Users
+	}
+	values, err := s.moduleSettings(r.Context())
+	if err != nil {
+		s.handleErr(w, err)
+		return
+	}
+	d.Settings = map[string]any{}
+	for k, v := range values {
+		d.Settings[k] = v
+	}
+	d.Numbers, err = s.numbers(r.Context())
+	if err != nil {
+		s.handleErr(w, err)
+		return
+	}
+	s.render(w, "admin.html", d)
+}
+
+func (s *Server) matterPage(w http.ResponseWriter, r *http.Request, v viewer) {
+	if v.MatterID == "" {
+		v.MatterID = r.URL.Query().Get("matter_id")
+	}
+	if v.MatterID == "" {
+		s.handleErr(w, notFound())
+		return
+	}
+	d, err := s.pageBase(r, v, "Calls and meetings")
+	if err != nil {
+		s.handleErr(w, err)
+		return
+	}
+	if v.MatterID != "" {
+		m, err := s.getMatter(r.Context(), v.Token, v.MatterID)
+		if err != nil {
+			s.handleErr(w, notFound())
+			return
+		}
+		d.Matter = &m
+		if d.HasProvider {
+			callRequest := pageRequest(r, "calls_cursor")
+			calls, err := s.visibleCalls(callRequest.Context(), map[string]string{"matter_id": v.MatterID})
+			d.Next = nextPage(callRequest, v, "calls_cursor")
+			if err != nil {
+				s.handleErr(w, err)
+				return
+			}
+			d.Calls = s.decorateCalls(r, v, calls)
+		}
+	}
+	meetingRequest := pageRequest(r, "meetings_cursor")
+	meetings, err := s.listMeetings(meetingRequest.Context(), v.MatterID, false)
+	d.NextMeetings = nextPage(meetingRequest, v, "meetings_cursor")
+	if err != nil {
+		s.handleErr(w, err)
+		return
+	}
+	d.Meetings = meetings
+	s.render(w, "matter.html", d)
+}
+
+func (s *Server) clickToCallPage(w http.ResponseWriter, r *http.Request, v viewer) {
+	d, err := s.pageBase(r, v, "Click to call")
+	if err != nil {
+		s.handleErr(w, err)
+		return
+	}
+	mid := v.MatterID
+	if mid == "" {
+		mid = r.URL.Query().Get("matter_id")
+	}
+	if mid != "" {
+		m, err := s.getMatter(r.Context(), v.Token, mid)
+		if err != nil {
+			s.handleErr(w, notFound())
+			return
+		}
+		d.Matter = &m
+		d.People, err = s.matterPeople(r.Context(), mid)
+		if err != nil {
+			s.handleErr(w, err)
+			return
+		}
+	}
+	s.render(w, "clicktocall.html", d)
+}
+
+func (s *Server) widgetPage(w http.ResponseWriter, r *http.Request, v viewer) {
+	d, err := s.pageBase(r, v, "Calls to triage")
+	if err != nil {
+		s.handleErr(w, err)
+		return
+	}
+	if d.HasProvider {
+		calls, err := s.triageCalls(r.Context())
+		if err != nil {
+			s.handleErr(w, err)
+			return
+		}
+		d.Calls = s.decorateCalls(r, v, calls)
+		d.Next = nextPage(r, v, "cursor")
+	}
+	s.render(w, "widget.html", d)
+}
+
+// Separate cursors keep the call and meeting lists independently navigable.
+func pageRequest(r *http.Request, name string) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), pageKey{}, &pageState{Cursor: r.URL.Query().Get(name)}))
+}
+func nextPage(r *http.Request, v viewer, name string) string {
+	p, ok := r.Context().Value(pageKey{}).(*pageState)
+	if !ok || p.Next == "" {
+		return ""
+	}
+	q := r.URL.Query()
+	q.Set(name, p.Next)
+	q.Set("context", v.Token)
+	return Prefix + r.URL.Path + "?" + q.Encode()
+}
+
+func providerChoiceRequired(err error) bool {
+	var api *apiError
+	return errors.As(err, &api) && api.Code == "provider_required"
+}

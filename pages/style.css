@@ -1,0 +1,7 @@
+body { font-family: Georgia, "Times New Roman", serif; margin: 1.5rem; color: #1a1a1a; background: #f7f4ef; }
+h1 { font-size: 1.6rem; margin-bottom: 0.5rem; }
+.notice { padding: 0.75rem 1rem; background: #fff3cd; border-left: 4px solid #c49a00; }
+.note { color: #444; }
+table.calls { width: 100%; border-collapse: collapse; margin-top: 1rem; }
+table.calls th, table.calls td { text-align: left; padding: 0.4rem 0.6rem; border-bottom: 1px solid #ddd; }
+.empty { color: #666; }

@@ -1,0 +1,1 @@
+{{template "head" .}}{{template "providerchoice" .}}{{with .Softphone}}<section data-softphone data-origin="{{.AllowedOrigin}}" data-messages='{{json .Messages}}'><iframe title="Provider softphone" src="{{.EmbedURL}}" allow="microphone; autoplay" referrerpolicy="no-referrer"></iframe><p data-phone-status>Waiting for the provider.</p></section>{{end}}{{template "foot" .}}

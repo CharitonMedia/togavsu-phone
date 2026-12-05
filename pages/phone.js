@@ -1,0 +1,73 @@
+(() => {
+  'use strict';
+  const body = document.body;
+  const coreOrigin = new URL(document.baseURI).origin;
+  const status = document.querySelector('#action-result');
+  const show = text => { if (status) status.textContent = text; };
+  const headers = () => ({'X-Togavsu-Context-Token': body.dataset.context || '', 'X-CSRF-Token': body.dataset.csrf || ''});
+  document.addEventListener('htmx:configRequest', e => Object.assign(e.detail.headers, headers()));
+  const consume = result => {
+    if (result.needs_matter_picker) { show('Choose a matter before dialing.'); return; }
+    if (result.navigate) {
+      const target = result.navigate;
+      window.parent.postMessage({type: 'togavsu:navigate', page: '/modules/' + encodeURIComponent(target.module) + '/tabs/' + encodeURIComponent(target.tab), params: target.params}, coreOrigin);
+      return;
+    }
+    if (result.dial) {
+      window.dispatchEvent(new CustomEvent('phone:dial', {detail: result.dial}));
+      show('Dial prepared. Open the softphone to finish dialing. Cross-panel dialing awaits the core bridge update.');
+    } else { show(result.message || (result.ok ? 'Saved.' : JSON.stringify(result))); }
+  };
+  document.addEventListener('htmx:beforeSwap', e => {
+    if (e.detail.xhr.getResponseHeader('Content-Type')?.includes('application/json')) {
+      e.detail.shouldSwap = false;
+      try { consume(JSON.parse(e.detail.xhr.responseText)); } catch { show('The action returned an unreadable response.'); }
+    }
+  });
+  document.addEventListener('submit', async e => {
+    const form = e.target;
+    if (window.htmx || !(form instanceof HTMLFormElement) || form.method.toLowerCase() === 'get') return;
+    e.preventDefault();
+    try {
+      const response = await fetch(form.action, {method: 'POST', headers: headers(), body: new URLSearchParams(new FormData(form))});
+      consume(await response.json());
+    } catch { show('The action could not reach Togavsu. Try again.'); }
+  });
+  document.addEventListener('focusin', async e => {
+    const select = e.target;
+    if (!(select instanceof HTMLSelectElement) || !select.hasAttribute('data-matter-picker') || select.dataset.loaded) return;
+    try {
+      const params = new URLSearchParams({context: body.dataset.context || ''});
+      if (select.dataset.contact) params.set('contact_id', select.dataset.contact);
+      const response = await fetch('/m/phone/api/matters/picker?' + params, {headers: headers()});
+      const result = await response.json();
+      if (!response.ok) { show(result.message || 'Unable to load matters.'); return; }
+      for (const matter of result.data) select.add(new Option(matter.number + ' — ' + matter.name, matter.id));
+      select.dataset.loaded = 'true';
+    } catch { show('Unable to load matters. Try again.'); }
+  });
+  const panel = document.querySelector('[data-softphone]');
+  const frame = panel?.querySelector('iframe');
+  const messages = panel ? JSON.parse(panel.dataset.messages) : {};
+  const phoneStatus = panel?.querySelector('[data-phone-status]');
+  const dial = command => {
+    const providerType = Object.keys(messages).find(key => messages[key] === 'dial');
+    if (!frame || !providerType) { show('This provider cannot dial through the embedded phone.'); return; }
+    frame.contentWindow.postMessage({...command, type: providerType}, panel.dataset.origin);
+  };
+  window.addEventListener('phone:dial', e => dial(e.detail));
+  window.addEventListener('message', e => {
+    if (frame && e.source === frame.contentWindow && e.origin === panel.dataset.origin) {
+      const type = messages[e.data?.type];
+      if (['ready', 'call_started', 'call_ended'].includes(type)) {
+        if (phoneStatus) phoneStatus.textContent = {ready:'Phone ready.', call_started:'Call in progress.', call_ended:'Call ended.'}[type];
+      }
+      return;
+    }
+    if (e.source !== window.parent || e.origin !== coreOrigin) return;
+    if (e.data?.type === 'togavsu:context.token') {
+      body.dataset.context = e.data.token;
+      document.querySelectorAll('[name=context]').forEach(input => { input.value = e.data.token; });
+    }
+  });
+})();

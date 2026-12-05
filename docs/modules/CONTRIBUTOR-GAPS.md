@@ -1,0 +1,94 @@
+# Contributor gaps with core update 2i workspace
+
+The module pins core update 2e (PR 87). Runtime dependencies are declared in
+`package/pending.yaml`. Calendar video booking and intake handoff use the local,
+unpublished core update 2i through an uncommitted workspace. The pin remains
+unchanged until that commit is published. All success paths run on the real core;
+contract fixtures implement the approved contracts in test code only.
+
+## Closed by core update 2d
+
+- **CORE-30 / CU2-02 contact-matters read:** uses the public
+  `GET /api/v1/matter-parties?contact_id=...` with pagination, followed by matter
+  gets. Lists silently omit protected records. Exactly one visible open/on-hold
+  matter auto-associates; zero or multiple candidates retain the neutral
+  "Couldn't match this automatically." note. A matter disappearing between the
+  two reads remains an incomplete result and requires triage or an explicit
+  picker choice. With no visible contact, the call stays orphan with the neutral
+  note; a visible contact with zero or several matters stays pending. Existing
+  protected links survive redeliveries.
+- **CORE-30 / CU2-02 calendar get:** a service-principal get of a protected event
+  answers `not_found`. Matching stops before participant or host fallback,
+  finishes `unmatched` and keeps pending artifacts and existing Phone links.
+  A new instance inherits only a prior Phone association for the same provider
+  and meeting id. Redelivery returns the stored outcome.
+- **CORE-36 own settings:** requests `module_settings:write` and saves with
+  `PUT /api/v1/modules/phone/own-settings` and the verified admin context token.
+  Reads retain `GET /api/v1/modules/phone/settings`.
+- **CORE-36 webhook helpers:** core 2d supplied timestamped signing and
+  verification. Core 2e adds sender-aware verification as described below.
+
+## Closed by core update 2e
+
+- **CORE-31 authenticated contract event sender / provider-spoof hold:**
+  `VerifyWebhookSender` requires both the timestamped v1 signature and v2 sender
+  binding and returns the authenticated module id. Missing or tampered sender
+  bindings are refused before parsing, event claims, artifact fetches or writes.
+  Phone accepts both the targeted `contract`, `consumer_id`, `action`, `payload`
+  envelope and legacy `record_type`, `record_id`, `action`, `data` envelope.
+  Neither a payload provider nor the legacy `module` field establishes identity.
+  For every delivery, including retries and completed event ids, Phone requires
+  the verified sender to be currently linked to the delivered contract. An
+  optional `payload.provider` must match that sender. With two providers linked,
+  each provider's genuine events are accepted and stored under its own id.
+  Provider B claiming A is refused, including a queued spoof retried after B is
+  unlinked. Links to the other contract confer no authority. Core calendar events
+  require the verified sender `core`; module-originated core-event claims fail.
+  Refusals change no Phone records, core files or notes and fetch no artifacts.
+  The prior fail-closed multi-provider hold and `phone.contract_event_sender`
+  pending entry are removed. Core 2e reserves `core` against module installation.
+- **Acceptance coverage:** real coretest broker deliveries and sender-signed
+  legacy envelopes cover all seven provider actions, same opaque ids from two
+  providers, provider claim mismatches and current-link checks. Real queued
+  deliveries retry after unlink through the production pump. As in the kit's
+  own sender regression, the coretest database fixture advances that one
+  persisted retry to due without changing its identity, body or retry policy;
+  module runtime code never accesses core tables. Invalid-binding cases keep v1 valid while removing or
+  tampering with the sender/v2 headers. A real core calendar event reaches
+  calendar handling, while a module signing the same core body is refused.
+  Existing timestamp, concurrency, walled-matching and orphan triage tests remain
+  enabled, including `TestUnknownNumberRemainsOrphan`.
+
+## Closed by core update 2i and intake.handoff.v1
+
+- **CORE-30 / CORE-31 video bookings:** scoped calendar reads expose `video`;
+  create/update notifications drive link creation with the event id as provider
+  idempotency key. A provider must be explicit, uniquely mapped for the host,
+  or the only linked provider; Phone has no default-provider setting.
+  The provider id is PATCHed alone with core Fix pass 1 field-level video merge
+  semantics. Phone never writes locations; join links stay in its own meeting
+  views until core supports conditional writes (see the gap below). Non-video and
+  already-linked events are acknowledged without creating a meeting.
+- **CORE-31 intake handoff:** the approved `intake.handoff.v1` contract carries
+  the call number, contact and matter under the staff context token and returns
+  the lead and navigation. Core 2i resolves cross-module navigation through the
+  live approved contract link. The no-link action uses a plain staff message.
+- Staff forms carry the core-issued frame CSRF token introduced after 2e;
+  browser POSTs and acceptance helpers satisfy the current core CSRF check.
+
+## Contributor gaps
+
+| Runtime entry | CORE dependency | Held behavior |
+| --- | --- | --- |
+| `phone.calendar_location_link` | CORE-30 | Calendar PATCH needs an atomic location/video precondition so staff edits cannot be overwritten. Links remain in Phone's Calls and meetings views. See [conditional calendar writes](../CONTRIBUTOR-GAPS.md). |
+| `phone.call_summary` | CORE-31 | `phone.provider.v1` still supplies no call-summary reference or fetch operation. Meeting summaries use the binding meetings summary operation and work. |
+| `phone.contact_phone_rows` | CORE-36 | The public contact_phone_items slot is available; integrated dialing still needs a supported cross-panel dial message. Matter actions, picker and softphone are implemented. |
+
+## Proposed change
+
+Publish the remaining call-summary contract fields/operation and the public
+cross-panel dial bridge for contact phone-row actions. Add conditional calendar
+writes so Phone can put join links in locations without overwriting staff edits.
+These do not require protected records.
+The owner explicitly approved this pass's specification notes and exact copy of
+`intake.handoff.v1`; existing provider contracts and CI definitions are unchanged.

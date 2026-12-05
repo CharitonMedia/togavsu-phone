@@ -1,0 +1,175 @@
+# Phone and meetings: provider-neutral call log, triage, click-to-call, softphone and
+# meeting capture. Providers feed it through phone.provider.v1 and meetings.provider.v1.
+# Requires core update 2i for calendar video metadata and linked intake navigation.
+# go.mod stays on 2e until the unpublished 2i commit is published.
+id: phone
+name: Phone and meetings
+version: "1.0.0"
+author: Chariton Media
+homepage: https://github.com/CharitonMedia/togavsu-phone
+license: Same as Togavsu
+price: Free
+container:
+  image: ghcr.io/charitonmedia/togavsu-phone
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  port: 8080
+  events: /events
+permissions:
+  - scope: contacts:read
+    reason: Match inbound numbers to contacts and show people on calls and meetings.
+  - scope: matters:read
+    reason: Match calls to open matters and show the Calls and meetings matter tab.
+  - scope: files:write
+    reason: File recordings, transcripts and voicemails onto the matched matter.
+  - scope: notes:write
+    reason: Write the provider's AI summary note on a matched matter.
+  - scope: calendar:read
+    reason: Match meetings to calendar events that hold the provider meeting id.
+  - scope: calendar:write
+    reason: Write the provider meeting id on a core calendar video booking.
+  - scope: events:read
+    reason: Hear contract events from linked phone and meetings providers.
+  - scope: events:write
+    reason: Write call_associated, call_reassociated, call_dismissed and meeting_associated.
+  - scope: contracts:call
+    reason: Call linked phone.provider.v1, meetings.provider.v1 and intake.handoff.v1 providers.
+  - scope: settings:read
+    reason: Read the intent window, Calls page access and auto-dismiss default.
+  - scope: module_settings:write
+    reason: Save Phone setup settings with an administrator viewer context.
+  - scope: firm:read
+    reason: Show call times in the firm's time zone on every phone screen.
+  - scope: doc_tender:read
+    required: false
+    reason: Show Doc Tender transcript fallback status when the provider has no transcript.
+widgets:
+  - id: triage
+    title: Calls to triage
+    path: /widget/triage
+    size:
+      w: 4
+      h: 3
+    sizes:
+      - w: 4
+        h: 3
+      - w: 6
+        h: 4
+    roles: [admin, attorney, staff]
+    target:
+      tab: calls
+tabs:
+  - id: calls
+    title: Calls
+    placement: home
+    path: /calls
+  - id: softphone
+    title: Softphone
+    placement: home
+    path: /softphone
+  - id: matter
+    title: Calls and meetings
+    placement: matter
+    path: /matter
+  - id: admin
+    title: Phone admin
+    placement: home
+    path: /admin
+matter_items:
+  - id: click-to-call
+    kind: action
+    title: Click to call
+    path: /matter/click-to-call
+sidebar:
+  - id: calls
+    title: Calls
+    path: /calls
+    section: communications
+    icon: inbox
+    order: 120
+help:
+  heading: Phone and meetings
+  pages:
+    - id: overview
+      title: Phone and meetings
+      keywords: [call, phone, meeting, triage, softphone, voicemail]
+      covers: [/modules/phone/tabs/calls, phone.triage]
+      body: |
+        The provider-neutral home for calls and meetings. Install a provider module such as Zoom or Google Voice and Meet, then link it under Modules.
+
+        **Where it is:** sidebar **Calls**, the **Calls to triage** widget, the matter **Calls and meetings** tab, and the **Softphone** tab.
+
+        - Inbound calls that don't match one contact and one open matter land in triage.
+        - Click to call writes an outbound intent and dials through the softphone.
+        - Recordings, transcripts and voicemails file onto the matched matter as core files.
+
+        Every action is also a JSON endpoint under `/m/phone/api/`, described at `/m/phone/api/openapi.json`.
+
+    - id: triage
+      title: Call triage
+      keywords: [triage, assign, dismiss, classify]
+      covers: [/modules/phone/tabs/calls]
+      body: |
+        Triage covers inbound calls that didn't connect cleanly to one contact and matter.
+
+        - **Assign** links a matter and files pending recording and transcript artifacts.
+        - **Mark handled** clears a completed triage task.
+        - **Retry pending artifacts** retries downloads and checks Doc Tender fallback status when doc_tender:read is granted.
+        - **Dismiss** clears the call from the queue.
+        - **Start intake from this call** prefills the call number in linked Intake and opens the returned staff tab. If Intake is not linked, the action says so. Calls with no number cannot start intake.
+        - **Classify number** sets a number class; auto-dismiss applies to later calls from that number.
+
+        Video bookings that need a provider choice or host mapping show a notice on Calls and in GET /api/health, once per calendar event. Fix the setup, then save the calendar event to try again.
+        Join links appear in the Calls meeting queue and GET /api/meetings. Phone preserves calendar locations; adding links there awaits core conditional calendar writes. Resolved setup notices are no longer checked. Unavailable calendar reads show a notice-state warning without failing Calls or health.
+        Meetings and artifacts with independent matter/contact access remain visible when calendar details cannot be checked; calendar details are hidden with a warning (calendar_warning in meeting JSON). Mark handled clears the current meeting task and retains its history; it does not confirm a carried-forward matter. Artifacts wait for staff assignment or a successful automatic match. Pending triage and unfiled artifacts remain in the queue, and later provider work reopens handled bookings that need matching. Deleting a calendar event removes its notices and detaches its retained meeting; triage and filing work stay visible. If deletion races provider creation, the meeting shows a warning with the provider meeting id for staff to review in the provider, since the provider contract has no cancellation operation. This independent warning (provider_review_note in meeting JSON) remains visible after automatic matching until staff Mark handled or Dismiss.
+    - id: agents
+      title: Agent endpoints
+      keywords: [api, agent, openapi]
+      covers: [/modules/phone/tabs/calls]
+      body: |
+        Every screen action is a JSON endpoint under `/m/phone/api/` with a context token from `POST /api/v1/modules/phone/context-tokens`. The OpenAPI document is at `/m/phone/api/openapi.json`.
+
+        Reads: GET calls, triage, meetings, health, softphone, matters/picker, numbers, provider-staff, settings and staff-mappings.
+        Actions: POST click-to-call, numbers/classify, calls/{call_id}/assign, reassociate, dismiss, handled, retry and intake; meetings/create-link; meetings/{meeting_id}/assign, handled, dismiss and retry; backfill, staff-mappings and settings. All paths are under /m/phone/api/.
+        POST calls/{call_id}/intake returns lead_id, phone_number and navigate (module, tab and params). The staff page passes navigate to the core frame bridge.
+        Browser forms, HTMX posts and agents authenticate with core-issued context tokens.
+events: [calendar_event.created, calendar_event.updated, calendar_event.deleted]
+emits: [call_associated, call_reassociated, call_dismissed, meeting_associated]
+consumes:
+  - contract: phone.provider.v1
+  - contract: meetings.provider.v1
+  - contract: intake.handoff.v1
+data:
+  extends:
+    - name: staff_mapping
+      record: user
+      table: staff_mappings
+      key: user_id
+      columns:
+        - name: provider
+        - name: provider_user_id
+        - name: email
+        - name: display_name
+  views:
+    - name: call_log
+      record: matter
+      key: matter_id
+      columns:
+        - name: call_id
+        - name: contact_id
+        - name: direction
+        - name: result
+        - name: started_at
+settings:
+  - key: intent_window_hours
+    label: Hours to pair a finished call with a click-to-call intent
+    type: int
+    default: "6"
+  - key: calls_page_access
+    label: Who sees the Calls page
+    type: enum
+    options: [staff_and_attorney, attorney_only]
+    default: staff_and_attorney
+  - key: auto_dismiss_default
+    label: Auto-dismiss future calls when a number is classified for auto-dismiss
+    type: bool
+    default: "true"

@@ -1,0 +1,27 @@
+{{define "head"}}<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{.Title}}</title><link rel="stylesheet" href="{{prefix}}/static/style.css"><script src="/static/htmx.min.js" defer></script><script src="{{prefix}}/static/phone.js" defer></script></head>
+<body data-context="{{.Viewer.Token}}" data-csrf="{{.Viewer.SessionCSRF}}"><main><h1>{{.Title}}</h1><p id="action-result" role="status"></p>
+{{if .Matter}}<p>{{.Matter.Number}} {{.Matter.Name}}</p>{{end}}{{if not .HasProvider}}<p class="notice">{{.NoProvider}}</p>{{end}}{{if .Message}}<p>{{.Message}}</p>{{end}}
+{{end}}
+{{define "foot"}}{{if .Next}}<p><a href="{{.Next}}">Next calls</a></p>{{end}}{{if .NextMeetings}}<p><a href="{{.NextMeetings}}">Next meetings</a></p>{{end}}</main></body></html>{{end}}
+{{define "auth"}}<input type="hidden" name="csrf" value="{{.Viewer.SessionCSRF}}"><input type="hidden" name="context" value="{{.Viewer.Token}}">{{end}}
+{{define "callrows"}}
+{{if .Calls}}{{range .Calls}}<article class="call"><h3>{{.ExternalNumberE164}} · {{.Result}}</h3><p><time datetime="{{.StartedAt}}">{{.Started}}</time> · {{.Direction}} · {{.TriageState}}</p>
+{{if .TriageNote}}<p>{{.TriageNote}}</p>{{end}}
+{{range .Artifacts}}<p>{{.Kind}}: {{.Status}} {{.Detail}}{{if .FileID}} · File {{.FileID}}{{end}}</p>{{end}}
+<form method="post" hx-post="{{prefix}}/api/calls/{{.ID}}/assign" action="{{prefix}}/api/calls/{{.ID}}/assign" hx-target="#action-result">{{template "auth" $}}<label>Matter <select name="matter_id" data-matter-picker data-contact="{{.ContactID}}" required><option value="">Choose a matter</option></select></label><button>Assign</button></form>
+<form method="post" hx-post="{{prefix}}/api/calls/{{.ID}}/reassociate" action="{{prefix}}/api/calls/{{.ID}}/reassociate" hx-target="#action-result">{{template "auth" $}}<label>New matter <select name="matter_id" data-matter-picker data-contact="{{.ContactID}}" required><option value="">Choose a matter</option></select></label><button>Re-link matter</button></form>
+<form method="post" hx-post="{{prefix}}/api/calls/{{.ID}}/intake" action="{{prefix}}/api/calls/{{.ID}}/intake" hx-target="#action-result">{{template "auth" $}}<button>Start intake from this call</button></form>
+<div class="actions">
+<form method="post" hx-post="{{prefix}}/api/calls/{{.ID}}/handled" action="{{prefix}}/api/calls/{{.ID}}/handled" hx-target="#action-result">{{template "auth" $}}<button>Mark handled</button></form>
+<form method="post" hx-post="{{prefix}}/api/calls/{{.ID}}/dismiss" action="{{prefix}}/api/calls/{{.ID}}/dismiss" hx-target="#action-result">{{template "auth" $}}<button>Dismiss</button></form>
+<form method="post" hx-post="{{prefix}}/api/calls/{{.ID}}/retry" action="{{prefix}}/api/calls/{{.ID}}/retry" hx-target="#action-result">{{template "auth" $}}<button>Retry pending artifacts</button></form></div>
+<form method="post" hx-post="{{prefix}}/api/numbers/classify" action="{{prefix}}/api/numbers/classify" hx-target="#action-result">{{template "auth" $}}<input type="hidden" name="e164" value="{{.ExternalNumberE164}}"><label>Number class <select name="class">{{range $.Classes}}<option>{{.}}</option>{{end}}</select></label><button>Classify number</button></form>
+</article>{{end}}{{else}}<p>No calls to handle.</p>{{end}}
+{{end}}
+{{define "meetingrows"}}{{range .Meetings}}<article><h3>{{if .Topic}}{{.Topic}}{{else}}Meeting{{end}}</h3>{{if .CalendarWarning}}<p class="notice" role="alert">{{.CalendarWarning}}</p>{{end}}{{if .ProviderReviewNote}}<p class="notice" role="alert">{{.ProviderReviewNote}}</p>{{end}}<p>{{.Started}} · {{.TriageState}}</p>{{if .JoinURL}}<p><a href="{{.JoinURL}}" target="_blank" rel="noopener noreferrer">Join video meeting</a></p>{{end}}{{if and .TriageNote (ne .TriageNote .ProviderReviewNote)}}<p>{{.TriageNote}}</p>{{end}}{{range .Artifacts}}<p>{{.Kind}}: {{.Status}} {{.Detail}}</p>{{end}}
+<form method="post" hx-post="{{prefix}}/api/meetings/{{.ID}}/assign" action="{{prefix}}/api/meetings/{{.ID}}/assign" hx-target="#action-result">{{template "auth" $}}<label>Matter <select name="matter_id" data-matter-picker data-contact="{{.ContactID}}" required><option value="">Choose a matter</option></select></label><button>Assign meeting</button></form>
+<form method="post" hx-post="{{prefix}}/api/meetings/{{.ID}}/handled" action="{{prefix}}/api/meetings/{{.ID}}/handled" hx-target="#action-result">{{template "auth" $}}<button>Mark handled</button></form>
+<form method="post" hx-post="{{prefix}}/api/meetings/{{.ID}}/dismiss" action="{{prefix}}/api/meetings/{{.ID}}/dismiss" hx-target="#action-result">{{template "auth" $}}<button>Dismiss meeting</button></form>
+<form method="post" hx-post="{{prefix}}/api/meetings/{{.ID}}/retry" action="{{prefix}}/api/meetings/{{.ID}}/retry" hx-target="#action-result">{{template "auth" $}}<button>Retry meeting artifacts</button></form></article>{{else}}<p>No meetings.</p>{{end}}{{end}}
+
+{{define "providerchoice"}}{{if .HasProvider}}<form method="get">{{template "auth" .}}<label>Phone provider <select name="provider" required>{{range .Providers}}<option>{{.}}</option>{{end}}</select></label><button>Choose provider</button></form>{{end}}{{end}}

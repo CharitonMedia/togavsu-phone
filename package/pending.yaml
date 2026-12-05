@@ -1,0 +1,10 @@
+pending:
+  - runtime: phone.calendar_location_link
+    core: CORE-30
+    reason: Calendar PATCH has no conditional write precondition; putting join links in location could overwrite a concurrent staff edit. Links remain in Phone's Calls and meetings views until core supports a conditional calendar write.
+  - runtime: phone.call_summary
+    core: CORE-31
+    reason: Provider-only call summaries need a published phone.provider.v1 summary reference and fetch operation; the binding contract currently defines neither.
+  - runtime: phone.contact_phone_rows
+    core: CORE-36
+    reason: The public contact_phone_items slot is available, but contact phone-row click-to-call still needs a supported cross-panel dial message to the softphone; the existing matter action and origin-pinned softphone remain available.

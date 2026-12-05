@@ -1,0 +1,2 @@
+-- Retained migration name for package continuity. CORE-30 matching uses the core
+-- API; module storage must never mirror matter parties.
