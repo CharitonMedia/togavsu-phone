@@ -246,7 +246,11 @@ func TestContextAuthenticatedFormWritesAndCallsPagePolicy(t *testing.T) {
 	if len(match) != 2 {
 		t.Fatal("staff form did not render the core-issued frame CSRF token")
 	}
-	r = k.Staff.Raw(http.MethodPost, at("/api/calls/"+id+"/handled", token), []byte(url.Values{"context": {token}, "csrf": {html.UnescapeString(match[1])}}.Encode()), "Content-Type", "application/x-www-form-urlencoded", "X-CSRF-Token", html.UnescapeString(match[1]))
+	if html.UnescapeString(match[1]) == k.Staff.CSRF {
+		t.Fatal("staff form rendered the ordinary session CSRF token")
+	}
+	// A native browser form submits the hidden field without a custom header.
+	r = k.Staff.Do(http.MethodPost, at("/api/calls/"+id+"/handled", token), url.Values{"context": {token}, "csrf": {html.UnescapeString(match[1])}}, "X-CSRF-Token", "")
 	k.want(r, http.StatusOK)
 	// HTMX-style forms carry the context token and the frame CSRF header.
 	k.want(k.doTok(k.Staff, token, "POST", "/api/calls/"+id+"/dismiss", url.Values{"context": {token}}), http.StatusOK)

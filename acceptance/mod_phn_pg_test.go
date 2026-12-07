@@ -16,6 +16,25 @@ import (
 // MOD-PHN-01 With no provider linked, the module installs and every page names what to install.
 func TestMODPHN01NoProvider(t *testing.T) {
 	k := installed(t)
+	mod := k.Admin.Must(http.StatusOK, "GET", "/api/v1/modules/"+phone.ID, nil)
+	var installed struct {
+		Permissions []struct {
+			Network *struct{} `json:"network"`
+			Scope   string    `json:"scope"`
+		} `json:"permissions"`
+	}
+	k.decode(mod, &installed)
+	if len(installed.Permissions) == 0 {
+		t.Fatal("installed Phone has no permission decisions")
+	}
+	for _, p := range installed.Permissions {
+		if p.Network != nil || strings.HasPrefix(p.Scope, "network:") || strings.HasPrefix(p.Scope, "network-setting:") {
+			t.Fatalf("provider-neutral Phone requests internet access: %s", p.Scope)
+		}
+	}
+	if k.Last(phone.ID).Egress != "proxy" {
+		t.Fatal("Phone deployment bypasses the core's network proxy")
+	}
 	w := k.world()
 	for _, p := range pagesWithoutProvider(w.Matter) {
 		who := coretest.Staff

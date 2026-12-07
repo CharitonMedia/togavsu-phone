@@ -60,6 +60,17 @@ func TestPackageSign(t *testing.T) {
 	}
 }
 
+func TestPackageDeclaresNoInternetAccess(t *testing.T) {
+	m, err := modulekit.ParseManifest(files(t)[modulekit.ManifestFile])
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The new core treats an omitted network list as legacy wildcard access.
+	if m.Network == nil || len(modulekit.Network(m)) != 0 {
+		t.Fatal("provider-neutral Phone must explicitly declare no internet access")
+	}
+}
+
 func TestCheckSource(t *testing.T) {
 	if err := modulekit.CheckSource("."); err != nil {
 		t.Fatal(err)
