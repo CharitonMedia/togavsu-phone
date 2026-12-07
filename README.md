@@ -1,5 +1,7 @@
 # Togavsu Phone and meetings
 
+This module connects only to the Togavsu core and makes no direct connections to outside services.
+
 A Togavsu module: the provider-neutral call log, triage, click-to-call, softphone panel
 and meeting capture. Providers (Zoom, Google Voice and Meet, or another author's) feed it
 through `phone.provider.v1` and `meetings.provider.v1`. The spec is [docs/SPEC.md](docs/SPEC.md).

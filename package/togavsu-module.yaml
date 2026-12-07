@@ -14,6 +14,7 @@ container:
   digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
   port: 8080
   events: /events
+network: []
 permissions:
   - scope: contacts:read
     reason: Match inbound numbers to contacts and show people on calls and meetings.
