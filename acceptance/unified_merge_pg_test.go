@@ -1,10 +1,12 @@
 package acceptance
 
 import (
+	"net/http"
 	"testing"
 	"time"
 
 	phone "github.com/CharitonMedia/togavsu-phone"
+	"github.com/CharitonMedia/togavsu/pkg/modulekit/coretest"
 )
 
 // callTimes reads a call's stored start and end as instants.
@@ -101,5 +103,27 @@ func TestVoicemailCallsLikeUnified(t *testing.T) {
 	k.pushPhoneEvent("call.completed", callCompleted("vm-alone", averyNumber, map[string]any{"result": "missed"}))
 	if _, contact, matter, _, result = k.findCallByProviderID("vm-alone"); result != "voicemail" || matter != w.Matter || contact != w.Avery {
 		t.Fatalf("a later call log changed the voicemail call: result=%s matter=%s", result, matter)
+	}
+}
+
+// A live outbound call with no provider start pairs to its click-to-call intent
+// by processing time, as in Unified; a backfilled one never takes a live intent.
+func TestCallsWithoutProviderStartPairLikeUnified(t *testing.T) {
+	k, _ := installedWithProvider(t)
+	w := k.world()
+	k.ensureStaffMapping()
+	k.want(k.clickToCall(coretest.Attorney, map[string]any{"to_e164": averyNumber, "contact_id": w.Avery, "matter_id": w.Matter}), http.StatusCreated)
+	k.pushPhoneEvent("call.completed", callCompleted("bf-no-start", averyNumber, map[string]any{
+		"direction": "outbound", "backfilled": true, "started_at": nil, "ended_at": nil,
+	}))
+	if _, callID, paired := k.intentForNumber(averyNumber); paired || callID != "" {
+		t.Fatalf("a backfilled call with no start took a live intent: %s", callID)
+	}
+	k.pushPhoneEvent("call.completed", callCompleted("live-no-start", averyNumber, map[string]any{
+		"direction": "outbound", "started_at": nil, "ended_at": nil,
+	}))
+	id, _, _, _, _ := k.findCallByProviderID("live-no-start")
+	if _, callID, paired := k.intentForNumber(averyNumber); !paired || callID != id {
+		t.Fatalf("a live call with no provider start did not pair: %s", callID)
 	}
 }

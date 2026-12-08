@@ -241,7 +241,9 @@ func (s *Server) onCallCompleted(ctx context.Context, ev eventPayload) (eventOut
 	if matchErr != nil {
 		return eventOutcome{}, matchErr
 	}
-	if data.Direction == directionOutbound && e164 != "" && !match.MatterReadIncomplete {
+	// A backfilled call stamped when processed has no real start, so it must not
+	// take a live click-to-call intent (Unified skips pairing for backfill).
+	if data.Direction == directionOutbound && e164 != "" && !match.MatterReadIncomplete && !(data.Backfilled && started == nil) {
 		if err = s.pairIntent(ctx, e164, staffUserID, callID, data.Provider); err != nil {
 			return eventOutcome{}, err
 		}
