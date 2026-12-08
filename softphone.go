@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 )
 
@@ -53,11 +54,15 @@ func (s *Server) takeDialIntent(ctx context.Context, userID, id string) (dialInt
 	if err != nil {
 		return dialIntent{}, err
 	}
+	window, err := time.ParseDuration(strconv.Itoa(hours*secondsPerHour) + "s")
+	if err != nil {
+		return dialIntent{}, err
+	}
 	now := s.now()
 	var out dialIntent
 	err = s.c.DB.QueryRowContext(ctx, `UPDATE outbound_intents SET dial_sent_at=$3,updated_at=$3
 		WHERE id=$1 AND staff_user_id=$2 AND call_id IS NULL AND dial_sent_at IS NULL AND created_at >= $4
-		RETURNING to_e164,COALESCE(provider,'')`, id, userID, now, now.Add(-time.Duration(hours)*time.Hour)).Scan(&out.ToE164, &out.Provider)
+		RETURNING to_e164,COALESCE(provider,'')`, id, userID, now, now.Add(-window)).Scan(&out.ToE164, &out.Provider)
 	if err == sql.ErrNoRows {
 		return dialIntent{}, nil
 	}
