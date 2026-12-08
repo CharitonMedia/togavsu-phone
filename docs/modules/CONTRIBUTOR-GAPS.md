@@ -1,10 +1,14 @@
-# Contributor gaps with core update 2i workspace
+# Contributor gaps
 
-The module pins core update 2e (PR 87). Runtime dependencies are declared in
-`package/pending.yaml`. Calendar video booking and intake handoff use the local,
-unpublished core update 2i through an uncommitted workspace. The pin remains
-unchanged until that commit is published. All success paths run on the real core;
-contract fixtures implement the approved contracts in test code only.
+The module pins current core main (295a614, December 7, 2026), which includes core
+update 2i. Runtime dependencies are declared in `package/pending.yaml`. All success
+paths run on the real core; contract fixtures implement the approved contracts in
+test code only. The suite also passes against core PR 127 (module event delivery by
+read scope and wall); every subscription holds its read scope (`calendar_event.*`
+needs `calendar:read`), and contract events are targeted deliveries. Under PR 127 a
+calendar event about a walled matter is no longer queued for Phone; the walled
+acceptance case then delivers a core-signed copy, as one queued before the wall
+would arrive, and Phone still acknowledges it without a provider call.
 
 ## Closed by core update 2d
 

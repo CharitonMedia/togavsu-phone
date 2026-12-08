@@ -80,6 +80,7 @@ const (
 	directionInternal        = "internal"
 	resultConnected          = "connected"
 	resultOther              = "other"
+	resultVoicemail          = "voicemail"
 )
 
 var (

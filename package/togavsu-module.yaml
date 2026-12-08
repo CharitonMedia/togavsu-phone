@@ -1,7 +1,7 @@
 # Phone and meetings: provider-neutral call log, triage, click-to-call, softphone and
 # meeting capture. Providers feed it through phone.provider.v1 and meetings.provider.v1.
-# Requires core update 2i for calendar video metadata and linked intake navigation.
-# go.mod stays on 2e until the unpublished 2i commit is published.
+# Requires core update 2i for calendar video metadata and linked intake navigation;
+# go.mod pins current core main, which includes it.
 id: phone
 name: Phone and meetings
 version: "1.0.0"
