@@ -98,6 +98,9 @@ ready. Contact phone rows use the public `contact_phone_items` slot on the same 
 
 Publish the remaining call-summary contract fields/operation. Add conditional calendar
 writes so Phone can put join links in locations without overwriting staff edits.
+Let a `contact_phone_items` entry replace the core's own `tel:` link on the contact
+Phone numbers card (for example a `replaces: tel` flag). Today the core always draws
+its tap-to-dial link, so each number shows two call controls beside Phone's Call.
 These do not require protected records.
 The owner explicitly approved this pass's specification notes and exact copy of
 `intake.handoff.v1`; existing provider contracts and CI definitions are unchanged.

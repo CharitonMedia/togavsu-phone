@@ -56,13 +56,18 @@
   };
   // A click-to-call opens this tab with its intent; dial once the provider is ready.
   let pendingDial = panel?.dataset.dial || '';
+  const dialLabel = panel?.dataset.dialLabel || pendingDial;
   window.addEventListener('phone:dial', e => dial(e.detail));
   window.addEventListener('message', e => {
     if (frame && e.source === frame.contentWindow && e.origin === panel.dataset.origin) {
       const type = messages[e.data?.type];
       if (['ready', 'call_started', 'call_ended'].includes(type)) {
         if (phoneStatus) phoneStatus.textContent = {ready:'Phone ready.', call_started:'Call in progress.', call_ended:'Call ended.'}[type];
-        if (type === 'ready' && pendingDial) { const to_e164 = pendingDial; pendingDial = ''; dial({type: 'dial', to_e164}); }
+        if (type === 'ready' && pendingDial) {
+          const to_e164 = pendingDial; pendingDial = '';
+          if (phoneStatus) phoneStatus.textContent = 'Dialing ' + dialLabel + '.';
+          dial({type: 'dial', to_e164});
+        }
       }
       return;
     }

@@ -1,3 +1,4 @@
 {{template "head" .}}{{if .HasProvider}}{{with .ContactCall}}
-<form method="post" hx-post="{{prefix}}/api/click-to-call" action="{{prefix}}/api/click-to-call" hx-target="#action-result">{{template "auth" $}}<input type="hidden" name="contact_id" value="{{.ContactID}}"><input type="hidden" name="to_e164" value="{{.E164}}"><label>Matter <select name="matter_id" data-matter-picker data-contact="{{.ContactID}}"><option value="">Choose a matter</option></select></label><button>Call {{.E164}}{{if .Label}} ({{.Label}}){{end}}</button></form>
+<p data-call-target>{{if .Name}}{{.Name}}, {{end}}{{if .Label}}{{.Label}} {{end}}<strong>{{.Display}}</strong></p>
+<form method="post" hx-post="{{prefix}}/api/click-to-call" action="{{prefix}}/api/click-to-call" hx-target="#action-result">{{template "auth" $}}<input type="hidden" name="contact_id" value="{{.ContactID}}"><input type="hidden" name="to_e164" value="{{.E164}}"><label>Matter <select name="matter_id" data-matter-picker data-contact="{{.ContactID}}"><option value="">Choose a matter</option></select></label><button>Call {{if .Name}}{{.Name}}{{else}}{{.Display}}{{end}}</button></form>
 {{end}}{{end}}{{template "foot" .}}

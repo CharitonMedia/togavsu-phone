@@ -270,8 +270,17 @@ type pageData struct {
 	Classes          []string
 	Providers        []string
 	MeetingProviders []string
-	Dial             string
+	Dial             *dialTarget
 	ContactCall      *contactCall
+}
+
+// dialTarget is the call a click-to-call softphone tab is about to dial.
+type dialTarget struct {
+	E164    string
+	Display string
+	Name    string
+	Label   string
+	Matter  *matterBrief
 }
 
 // contactCall is a contact phone row's call: the phone the core framed the page for.
@@ -279,7 +288,9 @@ type contactCall struct {
 	ContactID string
 	PhoneID   string
 	E164      string
+	Display   string
 	Label     string
+	Name      string
 }
 
 type matterBrief struct {
