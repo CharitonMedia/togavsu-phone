@@ -9,6 +9,7 @@ import (
 	"time"
 
 	phone "github.com/CharitonMedia/togavsu-phone"
+	"github.com/CharitonMedia/togavsu-phone/internal/ids"
 	"github.com/CharitonMedia/togavsu/pkg/modulekit/coretest"
 )
 
@@ -127,6 +128,25 @@ func TestReviewCalendarInvisibleIsAcknowledged(t *testing.T) {
 				k.Admin.Must(http.StatusNoContent, "DELETE", "/api/v1/calendar-events/"+calendar, nil)
 			}
 			k.DeliverEvents()
+			if _, delivered := k.findCalendarDelivery(calendar); !delivered && hidden == "walled" {
+				// A core that withholds events about walled matters from a module's
+				// service principal (core PR 127) never queues it. One queued before
+				// the wall still arrives; that copy must be acknowledged the same way.
+				body, err := json.Marshal(map[string]any{
+					"id": ids.New(), "action": "calendar_event.created", "record_type": "calendar_event",
+					"record_id": calendar, "matter_id": w.Matter, "occurred_at": time.Now().UTC().Format(time.RFC3339Nano), "data": map[string]any{},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				k.repeatCalendarDelivery(capturedDelivery{body: body}, false, http.StatusOK)
+				fake.mu.Lock()
+				defer fake.mu.Unlock()
+				if len(fake.meetingCalls) != 0 || k.moduleCount(`SELECT count(*) FROM video_booking_notices`) != 0 {
+					t.Fatal("invisible booking called provider or raised a notice")
+				}
+				return
+			}
 			delivery := k.requireProcessedCalendar(calendar)
 			k.repeatCalendarDelivery(delivery, false, http.StatusOK)
 			k.repeatCalendarDelivery(delivery, true, http.StatusOK)

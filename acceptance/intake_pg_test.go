@@ -64,6 +64,16 @@ permissions:
 
 func (k *kit) calendarDelivery(calendar string) capturedDelivery {
 	k.t.Helper()
+	found, ok := k.findCalendarDelivery(calendar)
+	if !ok {
+		k.t.Fatal("calendar event was not delivered")
+	}
+	return found
+}
+
+// findCalendarDelivery returns the captured calendar_event.created delivery for calendar.
+func (k *kit) findCalendarDelivery(calendar string) (capturedDelivery, bool) {
+	k.t.Helper()
 	var found capturedDelivery
 	k.eventDeliveries.Range(func(_, value any) bool {
 		d := value.(capturedDelivery)
@@ -80,10 +90,7 @@ func (k *kit) calendarDelivery(calendar string) capturedDelivery {
 		}
 		return true
 	})
-	if len(found.body) == 0 {
-		k.t.Fatal("calendar event was not delivered")
-	}
-	return found
+	return found, len(found.body) != 0
 }
 
 func (k *kit) repeatCalendarDelivery(d capturedDelivery, newID bool, code int) {
