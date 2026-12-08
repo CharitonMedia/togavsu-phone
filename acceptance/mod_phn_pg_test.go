@@ -45,13 +45,13 @@ func TestMODPHN01NoProvider(t *testing.T) {
 		if r.Code != http.StatusOK {
 			t.Fatalf("%s tab: %d %s", p.tab, r.Code, r.Body)
 		}
-		if !strings.Contains(r.Body, noProviderMsg) {
-			t.Fatalf("%s tab missing install message:\n%s", p.tab, r.Body)
+		if strings.Count(r.Body, noProviderMsg) != 1 {
+			t.Fatalf("%s tab must show the install message once:\n%s", p.tab, r.Body)
 		}
 	}
 	r := k.want(k.do(coretest.Staff, "GET", "/widget/triage", "", nil), http.StatusOK)
-	if !strings.Contains(r.Body, noProviderMsg) {
-		t.Fatalf("triage widget missing install message:\n%s", r.Body)
+	if strings.Count(r.Body, noProviderMsg) != 1 {
+		t.Fatalf("triage widget must show the install message once:\n%s", r.Body)
 	}
 }
 

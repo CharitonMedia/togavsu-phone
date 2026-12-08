@@ -38,9 +38,6 @@ func (s *Server) pageBase(r *http.Request, v viewer, title string) (pageData, er
 		Viewer:      v,
 		NoProvider:  noProviderMessage,
 	}
-	if !has {
-		d.Message = noProviderMessage
-	}
 	loc, _ := r.Context().Value(zoneKey{}).(*time.Location)
 	if loc != nil {
 		d.Zone = loc.String()
