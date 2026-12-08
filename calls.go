@@ -690,7 +690,12 @@ func (s *Server) clickToCall(ctx context.Context, v viewer, toE164, contactID, m
 	var soft softphoneDescriptor
 	err = s.contractCall(ctx, contractPhone, "softphone", id, map[string]any{}, &soft)
 	if err == nil && soft.EmbedURL != "" {
-		return map[string]any{"id": id, "to_e164": toE164, "matter_id": matterID, "accepted": false, "dial": map[string]any{"type": "dial", "to_e164": toE164}, "softphone": soft}, http.StatusCreated, nil
+		// The softphone tab dials it: the frame bridge opens that tab with the intent.
+		return map[string]any{"id": id, "to_e164": toE164, "matter_id": matterID, "accepted": false,
+			"dial":      map[string]any{"type": "dial", "to_e164": toE164},
+			"softphone": soft,
+			"navigate":  map[string]any{"module": ID, "tab": "softphone", "params": map[string]string{"intent": id}},
+		}, http.StatusCreated, nil
 	}
 	var ae *apiError
 	if err != nil && (!errors.As(err, &ae) || ae.Code != "unsupported") {

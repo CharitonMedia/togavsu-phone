@@ -35,6 +35,7 @@ func (s *Server) routes() []route {
 		{Method: "GET", Path: "/admin", Summary: "Phone admin", Page: true, Admin: true, h: s.adminPage},
 		{Method: "GET", Path: "/matter", Summary: "Matter calls and meetings", Page: true, h: s.matterPage},
 		{Method: "GET", Path: "/matter/click-to-call", Summary: "Click to call from a matter", Page: true, h: s.clickToCallPage},
+		{Method: "GET", Path: "/contact-call", Summary: "Click to call from a contact phone row", Page: true, h: s.contactCallPage},
 		{Method: "GET", Path: "/widget/triage", Summary: "Calls to triage widget", Page: true, h: s.widgetPage},
 
 		{Method: "GET", Path: "/api/calls", Summary: "List calls", h: s.apiListCalls},

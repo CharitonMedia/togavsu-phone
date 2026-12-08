@@ -67,6 +67,7 @@ tabs:
     title: Softphone
     placement: home
     path: /softphone
+    params: [intent]
   - id: matter
     title: Calls and meetings
     placement: matter
@@ -80,6 +81,10 @@ matter_items:
     kind: action
     title: Click to call
     path: /matter/click-to-call
+contact_phone_items:
+  - id: call
+    title: Call
+    path: /contact-call
 sidebar:
   - id: calls
     title: Calls
@@ -100,7 +105,7 @@ help:
         **Where it is:** sidebar **Calls**, the **Calls to triage** widget, the matter **Calls and meetings** tab, and the **Softphone** tab.
 
         - Inbound calls that don't match one contact and one open matter land in triage.
-        - Click to call writes an outbound intent and dials through the softphone.
+        - Click to call, from a matter or a contact's phone row, writes an outbound intent and opens the **Softphone** tab, which dials once the provider's phone is ready. Reloading that tab does not dial again.
         - Recordings, transcripts and voicemails file onto the matched matter as core files.
 
         Every action is also a JSON endpoint under `/m/phone/api/`, described at `/m/phone/api/openapi.json`.

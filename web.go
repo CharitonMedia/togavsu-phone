@@ -270,6 +270,16 @@ type pageData struct {
 	Classes          []string
 	Providers        []string
 	MeetingProviders []string
+	Dial             string
+	ContactCall      *contactCall
+}
+
+// contactCall is a contact phone row's call: the phone the core framed the page for.
+type contactCall struct {
+	ContactID string
+	PhoneID   string
+	E164      string
+	Label     string
 }
 
 type matterBrief struct {

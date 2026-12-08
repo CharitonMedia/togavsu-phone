@@ -2,9 +2,11 @@ package phone
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"net/http"
 	"net/url"
+	"time"
 )
 
 type softphoneDescriptor struct {
@@ -36,4 +38,28 @@ func (s *Server) apiSoftphone(w http.ResponseWriter, r *http.Request, v viewer) 
 func unsupported(err error) bool {
 	var ae *apiError
 	return errors.As(err, &ae) && ae.Code == "unsupported"
+}
+
+// dialIntent is a click-to-call intent the softphone tab dials.
+type dialIntent struct {
+	ToE164   string
+	Provider string
+}
+
+// takeDialIntent claims the viewer's own unpaired, undialed intent inside the
+// intent window, once. A reload or another user's tab gets an empty intent.
+func (s *Server) takeDialIntent(ctx context.Context, userID, id string) (dialIntent, error) {
+	hours, err := s.intentWindow(ctx)
+	if err != nil {
+		return dialIntent{}, err
+	}
+	now := s.now()
+	var out dialIntent
+	err = s.c.DB.QueryRowContext(ctx, `UPDATE outbound_intents SET dial_sent_at=$3,updated_at=$3
+		WHERE id=$1 AND staff_user_id=$2 AND call_id IS NULL AND dial_sent_at IS NULL AND created_at >= $4
+		RETURNING to_e164,COALESCE(provider,'')`, id, userID, now, now.Add(-time.Duration(hours)*time.Hour)).Scan(&out.ToE164, &out.Provider)
+	if err == sql.ErrNoRows {
+		return dialIntent{}, nil
+	}
+	return out, err
 }

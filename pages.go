@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"path"
 	"strings"
 	"time"
@@ -118,8 +119,21 @@ func (s *Server) softphonePage(w http.ResponseWriter, r *http.Request, v viewer)
 		s.handleErr(w, err)
 		return
 	}
+	ctx := r.Context()
+	var intent dialIntent
+	if id := r.URL.Query().Get("intent"); id != "" && d.HasProvider {
+		if intent, err = s.takeDialIntent(ctx, v.UserID, id); err != nil {
+			s.handleErr(w, err)
+			return
+		}
+		if intent.ToE164 == "" {
+			d.Message = "This call was already dialed or has expired. Start it again from the matter or contact."
+		} else if intent.Provider != "" {
+			ctx = withProvider(ctx, intent.Provider)
+		}
+	}
 	if d.HasProvider {
-		soft, err := s.softphone(r.Context())
+		soft, err := s.softphone(ctx)
 		if err != nil {
 			if providerChoiceRequired(err) {
 				d.Message = "Choose a phone provider."
@@ -131,6 +145,7 @@ func (s *Server) softphonePage(w http.ResponseWriter, r *http.Request, v viewer)
 			}
 		} else {
 			d.Softphone = &soft
+			d.Dial = intent.ToE164
 		}
 
 	}
@@ -278,4 +293,31 @@ func nextPage(r *http.Request, v viewer, name string) string {
 func providerChoiceRequired(err error) bool {
 	var api *apiError
 	return errors.As(err, &api) && api.Code == "provider_required"
+}
+
+// contactCallPage is the contact phone-row action: the core frames it with the
+// phone and contact ids, and the page reads the phone as the viewer.
+func (s *Server) contactCallPage(w http.ResponseWriter, r *http.Request, v viewer) {
+	d, err := s.pageBase(r, v, "Click to call")
+	if err != nil {
+		s.handleErr(w, err)
+		return
+	}
+	phoneID := r.URL.Query().Get("phone_id")
+	if phoneID == "" {
+		s.handleErr(w, notFound())
+		return
+	}
+	var phone struct {
+		ID        string `json:"id"`
+		ContactID string `json:"contact_id"`
+		E164      string `json:"e164"`
+		Label     string `json:"label"`
+	}
+	if err := s.call(r.Context(), http.MethodGet, "/api/v1/contact-phones/"+url.PathEscape(phoneID), v.Token, nil, &phone); err != nil {
+		s.handleErr(w, notFound())
+		return
+	}
+	d.ContactCall = &contactCall{ContactID: phone.ContactID, PhoneID: phone.ID, E164: phone.E164, Label: phone.Label}
+	s.render(w, "contactcall.html", d)
 }

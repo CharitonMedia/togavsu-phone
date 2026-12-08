@@ -15,7 +15,6 @@
     }
     if (result.dial) {
       window.dispatchEvent(new CustomEvent('phone:dial', {detail: result.dial}));
-      show('Dial prepared. Open the softphone to finish dialing. Cross-panel dialing awaits the core bridge update.');
     } else { show(result.message || (result.ok ? 'Saved.' : JSON.stringify(result))); }
   };
   document.addEventListener('htmx:beforeSwap', e => {
@@ -55,12 +54,15 @@
     if (!frame || !providerType) { show('This provider cannot dial through the embedded phone.'); return; }
     frame.contentWindow.postMessage({...command, type: providerType}, panel.dataset.origin);
   };
+  // A click-to-call opens this tab with its intent; dial once the provider is ready.
+  let pendingDial = panel?.dataset.dial || '';
   window.addEventListener('phone:dial', e => dial(e.detail));
   window.addEventListener('message', e => {
     if (frame && e.source === frame.contentWindow && e.origin === panel.dataset.origin) {
       const type = messages[e.data?.type];
       if (['ready', 'call_started', 'call_ended'].includes(type)) {
         if (phoneStatus) phoneStatus.textContent = {ready:'Phone ready.', call_started:'Call in progress.', call_ended:'Call ended.'}[type];
+        if (type === 'ready' && pendingDial) { const to_e164 = pendingDial; pendingDial = ''; dial({type: 'dial', to_e164}); }
       }
       return;
     }
