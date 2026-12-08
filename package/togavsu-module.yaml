@@ -67,6 +67,7 @@ tabs:
     title: Softphone
     placement: home
     path: /softphone
+    params: [intent]
   - id: matter
     title: Calls and meetings
     placement: matter
@@ -80,6 +81,10 @@ matter_items:
     kind: action
     title: Click to call
     path: /matter/click-to-call
+contact_phone_items:
+  - id: call
+    title: Call
+    path: /contact-call
 sidebar:
   - id: calls
     title: Calls
@@ -100,7 +105,7 @@ help:
         **Where it is:** sidebar **Calls**, the **Calls to triage** widget, the matter **Calls and meetings** tab, and the **Softphone** tab.
 
         - Inbound calls that don't match one contact and one open matter land in triage.
-        - Click to call writes an outbound intent and dials through the softphone.
+        - Click to call, from a matter or a contact's phone row, writes an outbound intent and opens the **Softphone** tab, which dials once the provider's phone is ready. Reloading that tab does not dial again.
         - Recordings, transcripts and voicemails file onto the matched matter as core files.
 
         Every action is also a JSON endpoint under `/m/phone/api/`, described at `/m/phone/api/openapi.json`.
@@ -132,6 +137,7 @@ help:
         Reads: GET calls, triage, meetings, health, softphone, matters/picker, numbers, provider-staff, settings and staff-mappings.
         Actions: POST click-to-call, numbers/classify, calls/{call_id}/assign, reassociate, dismiss, handled, retry and intake; meetings/create-link; meetings/{meeting_id}/assign, handled, dismiss and retry; backfill, staff-mappings and settings. All paths are under /m/phone/api/.
         POST calls/{call_id}/intake returns lead_id, phone_number and navigate (module, tab and params). The staff page passes navigate to the core frame bridge.
+        POST click-to-call returns navigate to the Softphone tab with the intent when the provider embeds a softphone; that tab dials it once. Without an embed, Phone asks the provider to place the call.
         Browser forms, HTMX posts and agents authenticate with core-issued context tokens.
 events: [calendar_event.created, calendar_event.updated, calendar_event.deleted]
 emits: [call_associated, call_reassociated, call_dismissed, meeting_associated]

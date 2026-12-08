@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"path"
 	"strings"
 	"time"
@@ -118,8 +119,24 @@ func (s *Server) softphonePage(w http.ResponseWriter, r *http.Request, v viewer)
 		s.handleErr(w, err)
 		return
 	}
+	ctx := r.Context()
+	var intent dialIntent
+	if id := r.URL.Query().Get("intent"); id != "" && d.HasProvider {
+		if intent, err = s.takeDialIntent(ctx, v.UserID, id); err != nil {
+			s.handleErr(w, err)
+			return
+		}
+		switch {
+		case intent.OtherUser:
+			d.Message = "This call was started by someone else. Start your own call from the matter or contact."
+		case intent.ToE164 == "":
+			d.Message = "This call was already dialed or has expired. Start it again from the matter or contact."
+		case intent.Provider != "":
+			ctx = withProvider(ctx, intent.Provider)
+		}
+	}
 	if d.HasProvider {
-		soft, err := s.softphone(r.Context())
+		soft, err := s.softphone(ctx)
 		if err != nil {
 			if providerChoiceRequired(err) {
 				d.Message = "Choose a phone provider."
@@ -131,6 +148,9 @@ func (s *Server) softphonePage(w http.ResponseWriter, r *http.Request, v viewer)
 			}
 		} else {
 			d.Softphone = &soft
+			if intent.ToE164 != "" {
+				d.Dial = s.dialTarget(r.Context(), v, intent)
+			}
 		}
 
 	}
@@ -278,4 +298,63 @@ func nextPage(r *http.Request, v viewer, name string) string {
 func providerChoiceRequired(err error) bool {
 	var api *apiError
 	return errors.As(err, &api) && api.Code == "provider_required"
+}
+
+// contactCallPage is the contact phone-row action: the core frames it with the
+// phone and contact ids, and the page reads the phone as the viewer.
+func (s *Server) contactCallPage(w http.ResponseWriter, r *http.Request, v viewer) {
+	// The core's frame shell titles this page with the item's title, Call.
+	d, err := s.pageBase(r, v, "Call")
+	if err != nil {
+		s.handleErr(w, err)
+		return
+	}
+	phoneID := r.URL.Query().Get("phone_id")
+	if phoneID == "" {
+		s.handleErr(w, notFound())
+		return
+	}
+	var phone struct {
+		ID        string `json:"id"`
+		ContactID string `json:"contact_id"`
+		E164      string `json:"e164"`
+		Label     string `json:"label"`
+	}
+	if err := s.call(r.Context(), http.MethodGet, "/api/v1/contact-phones/"+url.PathEscape(phoneID), v.Token, nil, &phone); err != nil {
+		s.handleErr(w, notFound())
+		return
+	}
+	var contact coreContact
+	if err := s.call(r.Context(), http.MethodGet, "/api/v1/contacts/"+url.PathEscape(phone.ContactID), v.Token, nil, &contact); err != nil {
+		if isNotFound(err) {
+			err = notFound()
+		}
+		s.handleErr(w, err)
+		return
+	}
+	d.ContactCall = &contactCall{ContactID: phone.ContactID, PhoneID: phone.ID, E164: phone.E164, Display: displayPhone(phone.E164), Label: phone.Label, Name: contactName(contact)}
+	s.render(w, "contactcall.html", d)
+}
+
+// dialTarget names the number the softphone tab dials, with the contact and
+// matter the viewer can read. A name the viewer can't read is left off; the
+// number still shows.
+func (s *Server) dialTarget(ctx context.Context, v viewer, intent dialIntent) *dialTarget {
+	t := &dialTarget{E164: intent.ToE164, Display: displayPhone(intent.ToE164)}
+	if intent.ContactID != "" {
+		var c coreContact
+		if err := s.call(ctx, http.MethodGet, "/api/v1/contacts/"+url.PathEscape(intent.ContactID), v.Token, nil, &c); err == nil {
+			t.Name = contactName(c)
+		}
+	}
+	if intent.MatterID != "" {
+		if m, err := s.getMatter(ctx, v.Token, intent.MatterID); err == nil {
+			t.Matter = &m
+		}
+	}
+	t.Label = t.Display
+	if t.Name != "" {
+		t.Label = t.Name + " at " + t.Display
+	}
+	return t
 }

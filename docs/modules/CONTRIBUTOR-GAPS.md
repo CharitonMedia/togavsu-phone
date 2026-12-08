@@ -80,19 +80,27 @@ would arrive, and Phone still acknowledges it without a provider call.
 - Staff forms carry the core-issued frame CSRF token introduced after 2e;
   browser POSTs and acceptance helpers satisfy the current core CSRF check.
 
+## Closed without a core change: contact phone rows and cross-panel dialing
+
+Click-to-call answers with `navigate` to Phone's own Softphone tab, which declares
+the `intent` param. The core bridge opens that tab; it claims the viewer's own live,
+unpaired intent once (`dial_sent_at`) and dials when the provider's embed reports
+ready. Contact phone rows use the public `contact_phone_items` slot on the same flow.
+
 ## Contributor gaps
 
 | Runtime entry | CORE dependency | Held behavior |
 | --- | --- | --- |
 | `phone.calendar_location_link` | CORE-30 | Calendar PATCH needs an atomic location/video precondition so staff edits cannot be overwritten. Links remain in Phone's Calls and meetings views. See [conditional calendar writes](../CONTRIBUTOR-GAPS.md). |
 | `phone.call_summary` | CORE-31 | `phone.provider.v1` still supplies no call-summary reference or fetch operation. Meeting summaries use the binding meetings summary operation and work. |
-| `phone.contact_phone_rows` | CORE-36 | The public contact_phone_items slot is available; integrated dialing still needs a supported cross-panel dial message. Matter actions, picker and softphone are implemented. |
 
 ## Proposed change
 
-Publish the remaining call-summary contract fields/operation and the public
-cross-panel dial bridge for contact phone-row actions. Add conditional calendar
+Publish the remaining call-summary contract fields/operation. Add conditional calendar
 writes so Phone can put join links in locations without overwriting staff edits.
+Let a `contact_phone_items` entry replace the core's own `tel:` link on the contact
+Phone numbers card (for example a `replaces: tel` flag). Today the core always draws
+its tap-to-dial link, so each number shows two call controls beside Phone's Call.
 These do not require protected records.
 The owner explicitly approved this pass's specification notes and exact copy of
 `intake.handoff.v1`; existing provider contracts and CI definitions are unchanged.
