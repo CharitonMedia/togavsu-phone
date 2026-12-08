@@ -137,6 +137,7 @@ help:
         Reads: GET calls, triage, meetings, health, softphone, matters/picker, numbers, provider-staff, settings and staff-mappings.
         Actions: POST click-to-call, numbers/classify, calls/{call_id}/assign, reassociate, dismiss, handled, retry and intake; meetings/create-link; meetings/{meeting_id}/assign, handled, dismiss and retry; backfill, staff-mappings and settings. All paths are under /m/phone/api/.
         POST calls/{call_id}/intake returns lead_id, phone_number and navigate (module, tab and params). The staff page passes navigate to the core frame bridge.
+        POST click-to-call returns navigate to the Softphone tab with the intent when the provider embeds a softphone; that tab dials it once. Without an embed, Phone asks the provider to place the call.
         Browser forms, HTMX posts and agents authenticate with core-issued context tokens.
 events: [calendar_event.created, calendar_event.updated, calendar_event.deleted]
 emits: [call_associated, call_reassociated, call_dismissed, meeting_associated]
