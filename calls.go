@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/CharitonMedia/togavsu-phone/internal/ids"
@@ -97,6 +98,11 @@ func (s *Server) onCallCompleted(ctx context.Context, ev eventPayload) (eventOut
 		return eventOutcome{}, unprocessable("provider_call_id is required")
 	}
 	data.Provider = ev.Sender
+	// As Unified: a call that left a voicemail is a voicemail call, and once a call
+	// is a voicemail a later delivery doesn't change its result back.
+	if data.HasVoicemail {
+		data.Result = resultVoicemail
+	}
 	raw := ""
 	if data.ExternalNumberRaw != nil {
 		raw = *data.ExternalNumberRaw
@@ -136,6 +142,12 @@ func (s *Server) onCallCompleted(ctx context.Context, ev eventPayload) (eventOut
 		return eventOutcome{}, err
 	}
 	started, ended := parseTimePtr(data.StartedAt), parseTimePtr(data.EndedAt)
+	// As Unified's upsert: a new call with no provider start is stamped when it is
+	// processed, and a later delivery without a start keeps the one stored.
+	insertStarted := started
+	if insertStarted == nil {
+		insertStarted = s.now().UTC()
+	}
 	id := ids.New()
 	logID := ""
 	if data.ProviderCallLogID != nil {
@@ -181,20 +193,20 @@ func (s *Server) onCallCompleted(ctx context.Context, ev eventPayload) (eventOut
 		)
 		ON CONFLICT (provider, provider_call_id) DO UPDATE SET
 			updated_at = EXCLUDED.updated_at,
-			provider_call_log_id = EXCLUDED.provider_call_log_id,
+			provider_call_log_id = COALESCE(EXCLUDED.provider_call_log_id, calls.provider_call_log_id),
 			provider_user_id = EXCLUDED.provider_user_id,
 			staff_user_id = COALESCE(EXCLUDED.staff_user_id, calls.staff_user_id),
-			external_number_e164 = EXCLUDED.external_number_e164,
-			external_number_raw = EXCLUDED.external_number_raw,
-			external_name = EXCLUDED.external_name,
+			external_number_e164 = COALESCE(EXCLUDED.external_number_e164, calls.external_number_e164),
+			external_number_raw = COALESCE(EXCLUDED.external_number_raw, calls.external_number_raw),
+			external_name = COALESCE(EXCLUDED.external_name, calls.external_name),
 			contact_id = CASE WHEN calls.triage_state IN ($21,$22) OR ($23 <> '' AND calls.matter_id IS NOT NULL) THEN calls.contact_id ELSE COALESCE(EXCLUDED.contact_id, calls.contact_id) END,
 			matter_id = CASE WHEN calls.triage_state IN ($21,$22) OR $23 <> '' THEN calls.matter_id ELSE COALESCE(EXCLUDED.matter_id, calls.matter_id) END,
 			triage_note = CASE WHEN calls.triage_state IN ($21,$22) THEN calls.triage_note ELSE $23 END,
 			direction = EXCLUDED.direction,
-			result = EXCLUDED.result,
-			started_at = EXCLUDED.started_at,
-			ended_at = EXCLUDED.ended_at,
-			duration_seconds = EXCLUDED.duration_seconds,
+			result = CASE WHEN calls.result = $24 THEN calls.result ELSE EXCLUDED.result END,
+			started_at = COALESCE($25, calls.started_at),
+			ended_at = COALESCE(EXCLUDED.ended_at, calls.ended_at),
+			duration_seconds = GREATEST(EXCLUDED.duration_seconds, calls.duration_seconds),
 			has_voicemail = EXCLUDED.has_voicemail OR calls.has_voicemail,
 			backfilled = EXCLUDED.backfilled OR calls.backfilled,
 			triage_state = CASE
@@ -203,7 +215,8 @@ func (s *Server) onCallCompleted(ctx context.Context, ev eventPayload) (eventOut
 			END`,
 		id, s.now(), data.Provider, data.ProviderCallID, nullStr(logID), data.ProviderUserID, staff,
 		nullStr(e164), nullStr(raw), nullStr(extName), contactID, matterID,
-		data.Direction, data.Result, started, ended, data.DurationSeconds, data.HasVoicemail, data.Backfilled, triage, triageManual, triageDismissed, match.TriageNote,
+		data.Direction, data.Result, insertStarted, ended, data.DurationSeconds, data.HasVoicemail, data.Backfilled, triage, triageManual, triageDismissed, match.TriageNote,
+		resultVoicemail, started,
 	)
 	if err != nil {
 		return eventOutcome{}, err
@@ -356,18 +369,52 @@ func (s *Server) staffUserForProvider(ctx context.Context, provider, providerUse
 	return uid, nil
 }
 
+// providerTimeLayouts are the ISO 8601 forms providers send. Times pass through as
+// the provider gave them; a time with no zone is UTC, as Unified's writer stored it
+// (its database session ran in UTC), so no form is dropped as unreadable.
+var providerTimeLayouts = []string{
+	time.RFC3339Nano,
+	"2006-01-02T15:04:05.999999999Z0700",
+	"2006-01-02T15:04:05.999999999Z07",
+	"2006-01-02 15:04:05.999999999Z07:00",
+	"2006-01-02 15:04:05.999999999Z0700",
+	"2006-01-02 15:04:05.999999999Z07",
+}
+
+// providerTimeNaiveLayouts carry no zone and read as UTC.
+var providerTimeNaiveLayouts = []string{
+	"2006-01-02T15:04:05.999999999",
+	"2006-01-02 15:04:05.999999999",
+	"2006-01-02T15:04",
+	"2006-01-02 15:04",
+}
+
+func parseProviderTime(raw string) (time.Time, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return time.Time{}, false
+	}
+	for _, layout := range providerTimeLayouts {
+		if t, err := time.Parse(layout, raw); err == nil {
+			return t.UTC(), true
+		}
+	}
+	for _, layout := range providerTimeNaiveLayouts {
+		if t, err := time.ParseInLocation(layout, raw, time.UTC); err == nil {
+			return t, true
+		}
+	}
+	return time.Time{}, false
+}
+
 func parseTimePtr(s *string) any {
-	if s == nil || *s == "" {
+	if s == nil {
 		return nil
 	}
-	t, err := time.Parse(time.RFC3339, *s)
-	if err != nil {
-		t, err = time.Parse(time.RFC3339Nano, *s)
+	if t, ok := parseProviderTime(*s); ok {
+		return t
 	}
-	if err != nil {
-		return nil
-	}
-	return t.UTC()
+	return nil
 }
 
 func nullStr(s string) any {

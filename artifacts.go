@@ -43,8 +43,17 @@ func (s *Server) onCallArtifact(ctx context.Context, ev eventPayload, voicemail 
 	if data.ProviderCallID == "" {
 		return eventOutcome{}, unprocessable("provider_call_id is required")
 	}
-	// Preserve early artifacts by creating a skeletal call, enriched by call.completed.
-	if _, err := s.c.DB.ExecContext(ctx, `INSERT INTO calls(id,created_at,updated_at,provider,provider_call_id,provider_user_id,external_number_raw,external_number_e164,direction,result,started_at,duration_seconds,has_voicemail,triage_state) VALUES($1,$2,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT(provider,provider_call_id) DO NOTHING`, ids.New(), s.now(), ev.Sender, data.ProviderCallID, data.ProviderUserID, nullStr(data.Number), nullStr(normalizeE164(data.Number)), directionInbound, resultOther, parseTimePtr(&data.Occurred), data.Duration, voicemail, triagePending); err != nil {
+	var out eventOutcome
+	if voicemail {
+		// As Unified's voicemail handler: the voicemail logs the call, matched by
+		// number like call.completed, when it comes first or alone. A call already
+		// logged becomes a voicemail call. An early recording instead keeps a
+		// skeletal call, enriched by call.completed.
+		var err error
+		if out, err = s.voicemailCall(ctx, ev, data.ProviderCallID); err != nil {
+			return eventOutcome{}, err
+		}
+	} else if _, err := s.c.DB.ExecContext(ctx, `INSERT INTO calls(id,created_at,updated_at,provider,provider_call_id,provider_user_id,external_number_raw,external_number_e164,direction,result,started_at,duration_seconds,has_voicemail,triage_state) VALUES($1,$2,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT(provider,provider_call_id) DO NOTHING`, ids.New(), s.now(), ev.Sender, data.ProviderCallID, data.ProviderUserID, nullStr(data.Number), nullStr(normalizeE164(data.Number)), directionInbound, resultOther, parseTimePtr(&data.Occurred), data.Duration, false, triagePending); err != nil {
 		return eventOutcome{}, err
 	}
 	id, matter, err := s.callIDs(ctx, ev.Sender, data.ProviderCallID)
@@ -67,8 +76,49 @@ func (s *Server) onCallArtifact(ctx context.Context, ev eventPayload, voicemail 
 			return eventOutcome{}, err
 		}
 	}
+	if out.Status != "" {
+		return out, nil
+	}
 	return eventOutcome{Status: outcomeProcessed, Detail: "artifact retained"}, nil
 }
+
+// voicemailCall logs a voicemail's call. With no call yet it runs the call.completed
+// path (number matching, auto-dismiss, triage and events) for an inbound voicemail
+// and returns that outcome; otherwise it marks the logged call as a voicemail and
+// returns an empty outcome.
+func (s *Server) voicemailCall(ctx context.Context, ev eventPayload, providerCallID string) (eventOutcome, error) {
+	res, err := s.c.DB.ExecContext(ctx, `UPDATE calls SET has_voicemail=true,result=$3,updated_at=$4 WHERE provider=$1 AND provider_call_id=$2`, ev.Sender, providerCallID, resultVoicemail, s.now())
+	if err != nil {
+		return eventOutcome{}, err
+	}
+	if n, err := res.RowsAffected(); err != nil || n > int64(zero) {
+		return eventOutcome{}, err
+	}
+	var vm struct {
+		ProviderCallLogID *string `json:"provider_call_log_id"`
+		ProviderUserID    string  `json:"provider_user_id"`
+		ExternalNumberRaw *string `json:"external_number_raw"`
+		ExternalName      *string `json:"external_name"`
+		OccurredAt        *string `json:"occurred_at"`
+		DurationSeconds   int     `json:"duration_seconds"`
+	}
+	if err := json.Unmarshal(ev.Data, &vm); err != nil {
+		return eventOutcome{}, unprocessable("bad voicemail.ready payload")
+	}
+	call, err := json.Marshal(map[string]any{
+		"provider_call_id": providerCallID, "provider_call_log_id": vm.ProviderCallLogID,
+		"provider_user_id": vm.ProviderUserID, "direction": directionInbound, "result": resultVoicemail,
+		"external_number_raw": vm.ExternalNumberRaw, "external_name": vm.ExternalName,
+		"started_at": vm.OccurredAt, "ended_at": nil, "duration_seconds": vm.DurationSeconds,
+		"has_voicemail": true, "backfilled": false,
+	})
+	if err != nil {
+		return eventOutcome{}, err
+	}
+	ev.Data = call
+	return s.onCallCompleted(ctx, ev)
+}
+
 func (s *Server) callIDs(ctx context.Context, provider, providerCallID string) (id, matter string, err error) {
 	err = s.c.DB.QueryRowContext(ctx, `SELECT id,COALESCE(matter_id,'') FROM calls WHERE provider=$1 AND provider_call_id=$2`, provider, providerCallID).Scan(&id, &matter)
 	return
