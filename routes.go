@@ -1,7 +1,6 @@
 package phone
 
 import (
-	"encoding/json"
 	"net/http"
 	"strings"
 )
@@ -12,24 +11,40 @@ type route struct {
 	Summary string
 	Admin   bool
 	Page    bool
+	// OperationID names the operation in openapi.json; the core makes it an MCP tool.
+	OperationID string
+	// Query lists the query parameters the operation reads.
+	Query []apiParam
+	// Body is the JSON request body schema, or nil when the operation reads none.
+	Body map[string]any
+	// Status is the success status code; zero means 200.
+	Status int
+	// Doc marks the routes that serve the OpenAPI document itself.
+	Doc     bool
 	h       func(http.ResponseWriter, *http.Request, viewer)
 	handler http.HandlerFunc
 }
 
 func (s *Server) routes() []route {
 	rs := []route{
-		{Method: "POST", Path: "/api/calls/{call_id}/handled", Summary: "Mark call handled", h: s.apiHandled},
-		{Method: "POST", Path: "/api/calls/{call_id}/retry", Summary: "Retry pending artifacts", h: s.apiRetry},
-		{Method: "POST", Path: "/api/calls/{call_id}/intake", Summary: "Start intake from this call", h: s.apiIntake},
-		{Method: "GET", Path: "/api/numbers", Summary: "List number classes", Admin: true, h: s.apiNumbers},
-		{Method: "GET", Path: "/api/provider-staff", Summary: "Provider staff mapping choices", Admin: true, h: s.apiProviderStaff},
-		{Method: "GET", Path: "/api/settings", Summary: "Read Phone settings", Admin: true, h: s.apiSettings},
-		{Method: "POST", Path: "/api/settings", Summary: "Update Phone settings", Admin: true, h: s.apiSettings},
-		{Method: "GET", Path: "/api/softphone", Summary: "Read origin-pinned softphone descriptor", h: s.apiSoftphone},
-		{Method: "GET", Path: "/api/matters/picker", Summary: "Matter picker", h: s.apiMatterPicker},
-		{Method: "GET", Path: "/api/meetings", Summary: "List meetings", h: s.apiMeetings},
-		{Method: "POST", Path: "/api/meetings/{meeting_id}/{action}", Summary: "Assign, handle, dismiss or retry a meeting", h: s.apiMeetingAction},
-		{Method: "GET", Path: "/api/health", Summary: "Provider links, last event, viewer counts and video booking notices", h: s.apiHealth},
+		{Method: "POST", Path: "/api/calls/{call_id}/handled", OperationID: "markCallHandled", Summary: "Mark a call handled", h: s.apiHandled},
+		{Method: "POST", Path: "/api/calls/{call_id}/retry", OperationID: "retryCallArtifacts", Summary: "Retry a call's pending recordings, transcripts and voicemails", h: s.apiRetry},
+		{Method: "POST", Path: "/api/calls/{call_id}/intake", OperationID: "startIntakeFromCall", Summary: "Start intake from this call", h: s.apiIntake},
+		{Method: "GET", Path: "/api/numbers", OperationID: "listNumberClasses", Summary: "List number classes (admin)", Admin: true, h: s.apiNumbers},
+		{Method: "GET", Path: "/api/provider-staff", OperationID: "listProviderStaff", Summary: "List the phone provider's staff users to map (admin)", Admin: true, Query: []apiParam{providerParam}, h: s.apiProviderStaff},
+		{Method: "GET", Path: "/api/settings", OperationID: "getSettings", Summary: "Read Phone settings (admin)", Admin: true, h: s.apiSettings},
+		{Method: "POST", Path: "/api/settings", OperationID: "updateSettings", Summary: "Save Phone settings (admin)", Admin: true, Body: settingsBody, h: s.apiSettings},
+		{Method: "GET", Path: "/api/softphone", OperationID: "getSoftphone", Summary: "Read the provider's softphone embed address and origin", Query: []apiParam{providerParam}, h: s.apiSoftphone},
+		{Method: "GET", Path: "/api/matters/picker", OperationID: "pickMatters", Summary: "List matters to pick for a call or meeting", Query: []apiParam{
+			{Name: "contact_id", Desc: "Show the open and on hold matters of this contact"},
+			{Name: "q", Desc: "Search text when no contact_id is given"}, cursorParam}, h: s.apiMatterPicker},
+		{Method: "GET", Path: "/api/meetings", OperationID: "listMeetings", Summary: "List meetings", Query: []apiParam{
+			{Name: "matter_id", Desc: "Only this matter's meetings"}, cursorParam}, h: s.apiMeetings},
+		{Method: "POST", Path: "/api/meetings/{meeting_id}/assign", OperationID: "assignMeeting", Summary: "Assign a matter to a meeting and file its artifacts", Body: matterBody(true), h: s.apiMeetingAction("assign")},
+		{Method: "POST", Path: "/api/meetings/{meeting_id}/handled", OperationID: "markMeetingHandled", Summary: "Mark a meeting handled", h: s.apiMeetingAction("handled")},
+		{Method: "POST", Path: "/api/meetings/{meeting_id}/dismiss", OperationID: "dismissMeeting", Summary: "Dismiss a meeting from the queue", h: s.apiMeetingAction("dismiss")},
+		{Method: "POST", Path: "/api/meetings/{meeting_id}/retry", OperationID: "retryMeetingArtifacts", Summary: "Retry a meeting's pending recordings, transcripts and summaries", h: s.apiMeetingAction("retry")},
+		{Method: "GET", Path: "/api/health", OperationID: "getHealth", Summary: "Read linked providers, the last event, call counts and video booking notices", h: s.apiHealth},
 		{Method: "GET", Path: "/calls", Summary: "Calls page", Page: true, h: s.callsPage},
 		{Method: "GET", Path: "/softphone", Summary: "Softphone panel", Page: true, h: s.softphonePage},
 		{Method: "GET", Path: "/admin", Summary: "Phone admin", Page: true, Admin: true, h: s.adminPage},
@@ -38,24 +53,30 @@ func (s *Server) routes() []route {
 		{Method: "GET", Path: "/contact-call", Summary: "Click to call from a contact phone row", Page: true, h: s.contactCallPage},
 		{Method: "GET", Path: "/widget/triage", Summary: "Calls to triage widget", Page: true, h: s.widgetPage},
 
-		{Method: "GET", Path: "/api/calls", Summary: "List calls", h: s.apiListCalls},
-		{Method: "GET", Path: "/api/triage", Summary: "List triage queue", h: s.apiTriage},
-		{Method: "POST", Path: "/api/click-to-call", Summary: "Start click-to-call", h: s.apiClickToCall},
-		{Method: "POST", Path: "/api/numbers/classify", Summary: "Classify a number", h: s.apiClassify},
-		{Method: "POST", Path: "/api/calls/{call_id}/assign", Summary: "Assign a matter to a call", h: s.apiAssign},
-		{Method: "POST", Path: "/api/calls/{call_id}/reassociate", Summary: "Re-associate a call to another matter", h: s.apiReassociate},
-		{Method: "POST", Path: "/api/calls/{call_id}/dismiss", Summary: "Dismiss a call from triage", h: s.apiDismiss},
-		{Method: "POST", Path: "/api/meetings/create-link", Summary: "Create a meeting join link for a calendar event in Phone", h: s.apiMeetingLink},
-		{Method: "POST", Path: "/api/backfill", Summary: "Request a provider call backfill", Admin: true, h: s.apiBackfill},
-		{Method: "POST", Path: "/api/staff-mappings", Summary: "Save a staff mapping", Admin: true, h: s.apiStaffMapping},
-		{Method: "GET", Path: "/api/staff-mappings", Summary: "List staff mappings", Admin: true, h: s.apiListStaffMappings},
+		{Method: "GET", Path: "/api/calls", OperationID: "listCalls", Summary: "List calls", Query: []apiParam{
+			{Name: "matter_id", Desc: "Only this matter's calls"},
+			{Name: "provider_call_id", Desc: "Only the call with this provider call id"}, cursorParam}, h: s.apiListCalls},
+		{Method: "GET", Path: "/api/triage", OperationID: "listTriage", Summary: "List calls waiting in triage", Query: []apiParam{cursorParam}, h: s.apiTriage},
+		{Method: "POST", Path: "/api/click-to-call", OperationID: "clickToCall", Summary: "Start a call to a number", Status: http.StatusCreated, Body: clickToCallBody, h: s.apiClickToCall},
+		{Method: "GET", Path: "/api/click-to-call/targets", OperationID: "listCallTargets", Summary: "List the phone numbers of a matter's people to call", Query: []apiParam{
+			{Name: "matter_id", Desc: "The matter; defaults to the context token's matter"}, cursorParam}, h: s.apiCallTargets},
+		{Method: "GET", Path: "/api/contact-call", OperationID: "getContactCall", Summary: "Read a contact phone row to call", Query: []apiParam{
+			{Name: "phone_id", Desc: "The core contact phone id", Required: true}}, h: s.apiContactCall},
+		{Method: "POST", Path: "/api/numbers/classify", OperationID: "classifyNumber", Summary: "Set a number's class", Body: classifyBody, h: s.apiClassify},
+		{Method: "POST", Path: "/api/calls/{call_id}/assign", OperationID: "assignCall", Summary: "Assign a matter to a call", Body: matterBody(false), h: s.apiAssign},
+		{Method: "POST", Path: "/api/calls/{call_id}/reassociate", OperationID: "reassociateCall", Summary: "Move a call to another matter", Body: matterBody(false), h: s.apiReassociate},
+		{Method: "POST", Path: "/api/calls/{call_id}/dismiss", OperationID: "dismissCall", Summary: "Dismiss a call from triage", h: s.apiDismiss},
+		{Method: "POST", Path: "/api/meetings/create-link", OperationID: "createMeetingLink", Summary: "Create a video meeting join link for a calendar event", Body: meetingLinkBody, h: s.apiMeetingLink},
+		{Method: "POST", Path: "/api/backfill", OperationID: "requestBackfill", Summary: "Ask the phone provider to send past calls (admin)", Admin: true, Body: backfillBody, h: s.apiBackfill},
+		{Method: "POST", Path: "/api/staff-mappings", OperationID: "saveStaffMapping", Summary: "Map a firm user to a provider user (admin)", Admin: true, Status: http.StatusCreated, Body: staffMappingBody, h: s.apiStaffMapping},
+		{Method: "GET", Path: "/api/staff-mappings", OperationID: "listStaffMappings", Summary: "List staff mappings (admin)", Admin: true, h: s.apiListStaffMappings},
 	}
 	for i := range rs {
 		rs[i].handler = s.guard(rs[i].Admin, rs[i].h)
 	}
 	rs = append(rs,
-		route{Method: "GET", Path: "/api/openapi.json", Summary: "This document", handler: s.openapi},
-		route{Method: "GET", Path: "/api/{$}", Summary: "API index", handler: s.openapi},
+		route{Method: "GET", Path: "/api/openapi.json", OperationID: "getOpenapi", Summary: "Read this API description", Doc: true, handler: s.openapi},
+		route{Method: "GET", Path: "/api/{$}", Summary: "API index (the same document)", Doc: true, handler: s.openapi},
 	)
 	return rs
 }
@@ -282,34 +303,6 @@ func (s *Server) apiListStaffMappings(w http.ResponseWriter, r *http.Request, v 
 		return
 	}
 	writeJSON(w, http.StatusOK, listEnvelope(out))
-}
-
-func (s *Server) openapi(w http.ResponseWriter, r *http.Request) {
-	paths := map[string]any{}
-	for _, rt := range s.routes() {
-		if !strings.HasPrefix(rt.Path, "/api/") {
-			continue
-		}
-		p := paths[rt.Path]
-		if p == nil {
-			p = map[string]any{}
-			paths[rt.Path] = p
-		}
-		pm := p.(map[string]any)
-		pm[strings.ToLower(rt.Method)] = map[string]any{
-			kindSummary: rt.Summary,
-			"responses": map[string]any{
-				"200": map[string]any{"description": "OK"},
-			},
-		}
-	}
-	doc := map[string]any{
-		"openapi": "3.0.3",
-		"info":    map[string]any{"title": "Phone and meetings", "version": Version},
-		"paths":   paths,
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(doc)
 }
 
 // Calls page policy covers the queue and its actions. A matter-scoped route

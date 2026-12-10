@@ -174,7 +174,16 @@ func (s *Server) apiMeetings(w http.ResponseWriter, r *http.Request, v viewer) {
 	}
 	writeJSON(w, http.StatusOK, pagedResult(r.Context(), rows))
 }
-func (s *Server) apiMeetingAction(w http.ResponseWriter, r *http.Request, v viewer) {
+
+// apiMeetingAction is one meeting action: assign, handled, dismiss or retry. Each
+// has its own route so agents see it as its own operation.
+func (s *Server) apiMeetingAction(action string) func(http.ResponseWriter, *http.Request, viewer) {
+	return func(w http.ResponseWriter, r *http.Request, v viewer) {
+		s.meetingAction(w, r, action)
+	}
+}
+
+func (s *Server) meetingAction(w http.ResponseWriter, r *http.Request, action string) {
 	id := r.PathValue("meeting_id")
 	var m, c string
 	var needsConfirmation bool
@@ -191,7 +200,7 @@ func (s *Server) apiMeetingAction(w http.ResponseWriter, r *http.Request, v view
 		s.handleErr(w, err)
 		return
 	}
-	switch r.PathValue("action") {
+	switch action {
 	case "assign":
 		var in struct {
 			MatterID string `json:"matter_id"`
@@ -207,7 +216,7 @@ func (s *Server) apiMeetingAction(w http.ResponseWriter, r *http.Request, v view
 		}
 	case "handled", "dismiss":
 		state := triageManual
-		if r.PathValue("action") == "dismiss" {
+		if action == "dismiss" {
 			state = triageDismissed
 		}
 		// Preserve review state from the row being updated: provider matching may
