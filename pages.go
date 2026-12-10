@@ -247,19 +247,46 @@ func (s *Server) clickToCallPage(w http.ResponseWriter, r *http.Request, v viewe
 		mid = r.URL.Query().Get("matter_id")
 	}
 	if mid != "" {
-		m, err := s.getMatter(r.Context(), v.Token, mid)
-		if err != nil {
-			s.handleErr(w, notFound())
-			return
-		}
-		d.Matter = &m
-		d.People, err = s.matterPeople(r.Context(), mid)
+		d.Matter, d.People, err = s.callTargets(r.Context(), v, mid)
 		if err != nil {
 			s.handleErr(w, err)
 			return
 		}
 	}
 	s.render(w, "clicktocall.html", d)
+}
+
+// callTargets is a matter the viewer can read and its people's phone numbers.
+func (s *Server) callTargets(ctx context.Context, v viewer, matterID string) (*matterBrief, []map[string]string, error) {
+	m, err := s.getMatter(ctx, v.Token, matterID)
+	if err != nil {
+		return nil, nil, notFound()
+	}
+	people, err := s.matterPeople(ctx, matterID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &m, people, nil
+}
+
+// apiCallTargets is the click-to-call page's list of a matter's numbers, for agents.
+func (s *Server) apiCallTargets(w http.ResponseWriter, r *http.Request, v viewer) {
+	mid := v.MatterID
+	if mid == "" {
+		mid = r.URL.Query().Get("matter_id")
+	}
+	if mid == "" {
+		s.handleErr(w, unprocessable("matter_id is required"))
+		return
+	}
+	m, people, err := s.callTargets(r.Context(), v, mid)
+	if err != nil {
+		s.handleErr(w, err)
+		return
+	}
+	out := pagedResult(r.Context(), people)
+	out["matter"] = m
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) widgetPage(w http.ResponseWriter, r *http.Request, v viewer) {
@@ -309,10 +336,18 @@ func (s *Server) contactCallPage(w http.ResponseWriter, r *http.Request, v viewe
 		s.handleErr(w, err)
 		return
 	}
-	phoneID := r.URL.Query().Get("phone_id")
-	if phoneID == "" {
-		s.handleErr(w, notFound())
+	d.ContactCall, err = s.contactCallFor(r.Context(), v, r.URL.Query().Get("phone_id"))
+	if err != nil {
+		s.handleErr(w, err)
 		return
+	}
+	s.render(w, "contactcall.html", d)
+}
+
+// contactCallFor reads a contact phone row and its contact as the viewer.
+func (s *Server) contactCallFor(ctx context.Context, v viewer, phoneID string) (*contactCall, error) {
+	if phoneID == "" {
+		return nil, notFound()
 	}
 	var phone struct {
 		ID        string `json:"id"`
@@ -320,20 +355,27 @@ func (s *Server) contactCallPage(w http.ResponseWriter, r *http.Request, v viewe
 		E164      string `json:"e164"`
 		Label     string `json:"label"`
 	}
-	if err := s.call(r.Context(), http.MethodGet, "/api/v1/contact-phones/"+url.PathEscape(phoneID), v.Token, nil, &phone); err != nil {
-		s.handleErr(w, notFound())
-		return
+	if err := s.call(ctx, http.MethodGet, "/api/v1/contact-phones/"+url.PathEscape(phoneID), v.Token, nil, &phone); err != nil {
+		return nil, notFound()
 	}
 	var contact coreContact
-	if err := s.call(r.Context(), http.MethodGet, "/api/v1/contacts/"+url.PathEscape(phone.ContactID), v.Token, nil, &contact); err != nil {
+	if err := s.call(ctx, http.MethodGet, "/api/v1/contacts/"+url.PathEscape(phone.ContactID), v.Token, nil, &contact); err != nil {
 		if isNotFound(err) {
 			err = notFound()
 		}
+		return nil, err
+	}
+	return &contactCall{ContactID: phone.ContactID, PhoneID: phone.ID, E164: phone.E164, Display: displayPhone(phone.E164), Label: phone.Label, Name: contactName(contact)}, nil
+}
+
+// apiContactCall is the contact phone row's call details, for agents.
+func (s *Server) apiContactCall(w http.ResponseWriter, r *http.Request, v viewer) {
+	c, err := s.contactCallFor(r.Context(), v, r.URL.Query().Get("phone_id"))
+	if err != nil {
 		s.handleErr(w, err)
 		return
 	}
-	d.ContactCall = &contactCall{ContactID: phone.ContactID, PhoneID: phone.ID, E164: phone.E164, Display: displayPhone(phone.E164), Label: phone.Label, Name: contactName(contact)}
-	s.render(w, "contactcall.html", d)
+	writeJSON(w, http.StatusOK, c)
 }
 
 // dialTarget names the number the softphone tab dials, with the contact and

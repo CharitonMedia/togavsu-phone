@@ -285,12 +285,12 @@ type dialTarget struct {
 
 // contactCall is a contact phone row's call: the phone the core framed the page for.
 type contactCall struct {
-	ContactID string
-	PhoneID   string
-	E164      string
-	Display   string
-	Label     string
-	Name      string
+	ContactID string `json:"contact_id"`
+	PhoneID   string `json:"phone_id"`
+	E164      string `json:"e164"`
+	Display   string `json:"display"`
+	Label     string `json:"label"`
+	Name      string `json:"name"`
 }
 
 type matterBrief struct {

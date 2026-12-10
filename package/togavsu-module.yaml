@@ -134,7 +134,9 @@ help:
       body: |
         Every screen action is a JSON endpoint under `/m/phone/api/` with a context token from `POST /api/v1/modules/phone/context-tokens`. The OpenAPI document is at `/m/phone/api/openapi.json`.
 
-        Reads: GET calls, triage, meetings, health, softphone, matters/picker, numbers, provider-staff, settings and staff-mappings.
+        Reads: GET calls, triage, meetings, health, softphone, matters/picker, click-to-call/targets, contact-call, numbers, provider-staff, settings and staff-mappings.
+        GET click-to-call/targets lists the phone numbers of a matter's people, the same list the matter's click-to-call screen shows. Pass matter_id, or use a matter context token.
+        GET contact-call reads one contact phone row by phone_id: the contact, the number and its label.
         Actions: POST click-to-call, numbers/classify, calls/{call_id}/assign, reassociate, dismiss, handled, retry and intake; meetings/create-link; meetings/{meeting_id}/assign, handled, dismiss and retry; backfill, staff-mappings and settings. All paths are under /m/phone/api/.
         POST calls/{call_id}/intake returns lead_id, phone_number and navigate (module, tab and params). The staff page passes navigate to the core frame bridge.
         POST click-to-call returns navigate to the Softphone tab with the intent when the provider embeds a softphone; that tab dials it once. Without an embed, Phone asks the provider to place the call.
