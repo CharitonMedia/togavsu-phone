@@ -1,6 +1,7 @@
 package phone
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -12,6 +13,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/CharitonMedia/togavsu/pkg/modulekit"
 )
@@ -145,6 +147,9 @@ func (f *fakeLayoutCore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.tokens = append(f.tokens, r.Header.Get("Authorization")+" "+r.Header.Get(ContextHeader))
 	const base = "/api/v1/modules/phone/layout-pages/matter"
 	switch {
+	case r.URL.Path == "/api/v1/modules/phone/context-tokens/verify":
+		_, _ = io.WriteString(w, `{"viewer_user_id":"u-staff","roles":["staff"]}`)
+		return
 	case r.Method == http.MethodGet && r.URL.Path == base:
 	case r.Method == http.MethodPost && r.URL.Path == base+"/panels/calls/hide":
 		for i := range f.panels {
@@ -189,10 +194,10 @@ func TestScreenDrawsViewerOrderAndPanelOp(t *testing.T) {
 		t.Fatalf("viewer order %q", got)
 	}
 	if !strings.Contains(string(l.Bar), `class="page-setups"`) || !strings.Contains(string(l.Bar), `action="/m/phone/layout/reset"`) {
-		t.Fatalf("setup bar: %s", l.Bar)
+		t.Fatal("setup bar is missing or posts elsewhere")
 	}
 	if !strings.Contains(string(l.Main[0].Buttons), `aria-label="Hide: Meetings on this matter"`) || !strings.Contains(string(l.Bar), `name="csrf" value="`+csrf+`"`) {
-		t.Fatalf("customize buttons: %s", l.Main[0].Buttons)
+		t.Fatal("customize buttons or the session CSRF field are missing")
 	}
 
 	form := url.Values{"context": {ctxTok}, "page": {layoutMatter}, "panel": {"calls"}, "op": {modulekit.PanelHide},
@@ -202,14 +207,14 @@ func TestScreenDrawsViewerOrderAndPanelOp(t *testing.T) {
 	rec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusSeeOther || !strings.HasPrefix(rec.Header().Get("Location"), "/m/phone/matter?") {
-		t.Fatalf("panel form: %d %s", rec.Code, rec.Header().Get("Location"))
+		t.Fatalf("panel form: %d, back to the matter screen %v", rec.Code, strings.HasPrefix(rec.Header().Get("Location"), "/m/phone/matter?"))
 	}
 	if got := panelOrder(open("")); got != "meetings|" {
 		t.Fatalf("after hide %q", got)
 	}
 	for _, h := range fake.tokens {
 		if h != "Bearer "+modTok+" "+ctxTok {
-			t.Fatalf("layout call did not carry the module token and viewer context: %q", h)
+			t.Fatal("a layout call did not carry the module token and viewer context")
 		}
 	}
 }
@@ -224,7 +229,10 @@ func TestScreenReadsHeaderContext(t *testing.T) {
 	r := httptest.NewRequest("GET", "/matter", nil)
 	r.Header.Set(ContextHeader, ctxTok)
 	if sv := s.arrange(r, viewer{Token: ctxTok}, layoutMatter); !sv.ok || !strings.Contains(sv.view.Back, "context="+ctxTok) {
-		t.Fatalf("header context: %+v", sv.view.Back)
+		t.Fatalf("header context: arrangement %v, token in the return address %v", sv.ok, strings.Contains(sv.view.Back, "context="+ctxTok))
+	}
+	if !strings.Contains(fake.tokens[len(fake.tokens)-1], ctxTok) {
+		t.Fatal("the layout read did not use the header's token")
 	}
 }
 
@@ -239,7 +247,7 @@ func TestSoftphoneLayoutFormsDropIntent(t *testing.T) {
 	r := httptest.NewRequest("GET", "/softphone?context="+ctxTok+"&intent="+intent, nil)
 	sv := s.arrange(r, viewer{Token: ctxTok}, layoutSoftphone, "intent")
 	if !sv.ok || strings.Contains(sv.view.Back, "intent") || !strings.Contains(sv.view.Back, "context="+ctxTok) {
-		t.Fatalf("back address: %+v", sv.view.Back)
+		t.Fatalf("back address: arrangement %v, intent kept %v", sv.ok, strings.Contains(sv.view.Back, "intent"))
 	}
 }
 
@@ -272,5 +280,137 @@ func TestDialIntentRevealsHiddenSoftphonePanel(t *testing.T) {
 	sv = s.arrange(r, viewer{Token: ctxTok}, layoutSoftphone, "intent")
 	if l, _ := sv.screen(tmpl, sample(ctxTok)); panelOrder(l) != "provider|" {
 		t.Fatalf("reveal changed the arrangement: %q", panelOrder(l))
+	}
+}
+
+// The screen's layout read uses the token the guard verified, even when the address
+// carries another one, so the arrangement, the setups and the forms are one person's.
+func TestScreenUsesTheVerifiedToken(t *testing.T) {
+	modTok, verified, other := fakeToken(t, "module"), fakeToken(t, "context"), fakeToken(t, "context")
+	fake := &fakeLayoutCore{panels: []modulekit.LayoutPanel{{ID: "calls", Title: "Calls on this matter", Column: "main"}}}
+	core := httptest.NewServer(fake)
+	defer core.Close()
+	s := New(Config{Core: core.URL, Token: modTok, Log: log.New(io.Discard, "", 0)})
+	r := httptest.NewRequest("GET", "/matter?context="+other+"&edit=1", nil)
+	r.Header.Set(ContextHeader, verified)
+	sv := s.arrange(r, viewer{Token: verified}, layoutMatter)
+	if !sv.ok {
+		t.Fatal("no arrangement from the core")
+	}
+	if got := fake.tokens[len(fake.tokens)-1]; !strings.HasSuffix(got, " "+verified) {
+		t.Fatal("the layout read used a token the guard did not verify")
+	}
+	l, err := sv.screen(layoutTemplates(t), sample(verified))
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := string(l.Bar) + string(l.Main[0].Buttons) + sv.view.Back
+	if strings.Contains(all, other) || !strings.Contains(all, verified) {
+		t.Fatal("the layout forms carry a token the guard did not verify")
+	}
+}
+
+// A core that takes the layout call and never answers gives the declared order, with
+// no setup bar, within the layout wait.
+func TestLayoutReadIsBounded(t *testing.T) {
+	stop := make(chan struct{})
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-stop:
+		case <-r.Context().Done():
+		}
+	}))
+	defer core.Close()
+	defer close(stop)
+	modTok, ctxTok := fakeToken(t, "module"), fakeToken(t, "context")
+	s := New(Config{Core: core.URL, Token: modTok, Log: log.New(io.Discard, "", 0)})
+	start := time.Now()
+	r := httptest.NewRequest("GET", "/matter?context="+ctxTok, nil)
+	sv := s.arrange(r, viewer{Token: ctxTok}, layoutMatter)
+	if took := time.Since(start); took > layoutWait+time.Second {
+		t.Fatalf("the layout read waited %v", took)
+	}
+	if sv.ok {
+		t.Fatal("a stalled core gave an arrangement")
+	}
+	l, err := sv.screen(layoutTemplates(t), sample(ctxTok))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := panelOrder(l); got != "calls meetings|" || l.Bar != "" {
+		t.Fatalf("stalled core: order %q, bar drawn %v", got, l.Bar != "")
+	}
+}
+
+// Move up and Move down skip a shown panel that draws nothing on this visit, so each
+// click moves the panel past one the person can see.
+func TestCustomizeButtonsSkipEmptyPanels(t *testing.T) {
+	modTok, ctxTok := fakeToken(t, "module"), fakeToken(t, "context")
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(modulekit.LayoutArrangement{Page: "m.phone.calls", Panels: []modulekit.LayoutPanel{
+			{ID: "queue", Title: "Calls to handle", Column: "main"},
+			{ID: "pending", Title: "Pending artifacts", Column: "main", Order: 1},
+			{ID: "meetings", Title: "Meetings", Column: "main", Order: 2},
+			{ID: "health", Title: "Health", Column: "main", Hidden: true, Order: 3},
+		}})
+	}))
+	defer core.Close()
+	s := New(Config{Core: core.URL, Token: modTok, Log: log.New(io.Discard, "", 0)})
+	r := httptest.NewRequest("GET", "/calls?context="+ctxTok+"&edit=1", nil)
+	// No linked provider: the call panels draw nothing, so Meetings is alone on screen.
+	data := pageData{Viewer: viewer{Token: ctxTok}, Health: map[string]any{}}
+	l, err := s.arrange(r, viewer{Token: ctxTok}, layoutCalls).screen(layoutTemplates(t), data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := panelOrder(l); got != "meetings|" {
+		t.Fatalf("drawn %q", got)
+	}
+	meetings := string(l.Main[0].Buttons)
+	if strings.Contains(meetings, `value="up"`) || strings.Contains(meetings, `value="down"`) || !strings.Contains(meetings, `value="hide"`) {
+		t.Fatal("Customize offers a move past a panel that is not drawn")
+	}
+	if !strings.Contains(string(l.Hidden), "Health") {
+		t.Fatal("the hidden panel left the Hidden panels list")
+	}
+}
+
+// With every main panel hidden, the side panels still sit in the side column.
+func TestSidePanelsStayInTheSideColumn(t *testing.T) {
+	modTok, ctxTok := fakeToken(t, "module"), fakeToken(t, "context")
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(modulekit.LayoutArrangement{Page: "m.phone.matter", Panels: []modulekit.LayoutPanel{
+			{ID: "calls", Title: "Calls", Column: "main", Hidden: true},
+			{ID: "meetings", Title: "Meetings", Column: "side", Side: true, Order: 1},
+		}})
+	}))
+	defer core.Close()
+	s := New(Config{Core: core.URL, Token: modTok, Log: log.New(io.Discard, "", 0)})
+	tmpl := layoutTemplates(t)
+	r := httptest.NewRequest("GET", "/matter?context="+ctxTok, nil)
+	d := sample(ctxTok)
+	l, err := s.arrange(r, viewer{Token: ctxTok}, layoutMatter).screen(tmpl, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Layout = l
+	var buf bytes.Buffer
+	if err := tmpl.ExecuteTemplate(&buf, "screen", d); err != nil {
+		t.Fatal(err)
+	}
+	out := buf.String()
+	if !strings.Contains(out, `<div class="matter-main"></div><div class="matter-side"><section class="card panel" id="panel-meetings"`) {
+		t.Fatal("the side panel left the side column when the main column was empty")
+	}
+}
+
+// The page loads the core's HTMX, so the screen's forms post as the page script expects.
+func TestPagesLoadTheCoreHTMX(t *testing.T) {
+	b, err := pagesFS.ReadFile("pages/layout.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `<script src="/ui/static/thirdparty/htmx-2.0.11.min.js" defer></script>`) {
+		t.Fatal("layout.html does not load the core's HTMX")
 	}
 }
