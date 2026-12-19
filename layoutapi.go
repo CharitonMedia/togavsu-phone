@@ -36,18 +36,22 @@ var (
 // layoutRoutes are the layout agent endpoints, in the order the core lists its calls.
 func (s *Server) layoutRoutes() []route {
 	const base = "/api/layouts/{page}"
-	return []route{
+	rs := []route{
 		{Method: "GET", Path: base, OperationID: "getLayout", Summary: "Read your arrangement of a Phone screen", h: s.apiLayout("GET", "")},
-		{Method: "POST", Path: base + "/panels/{panel}/{op}", OperationID: "moveLayoutPanel", Summary: "Hide, show or move a panel on a Phone screen (op: hide, show, up, down, side or main)", Body: layoutPanelBody, h: s.apiLayout("POST", "/panels/{panel}/{op}")},
+		{Method: "POST", Path: base + "/panels/{panel}/{op}", OperationID: "moveLayoutPanel", Summary: "Hide, show or move a panel on a Phone screen (op: hide, show, up, down, side or main)", Body: layoutPanelBody, BodyOptional: true, h: s.apiLayout("POST", "/panels/{panel}/{op}")},
 		{Method: "POST", Path: base + "/setups", OperationID: "saveLayoutSetup", Summary: "Save the current arrangement of a Phone screen as a named setup", Body: layoutSaveBody, h: s.apiLayout("POST", "/setups")},
 		{Method: "POST", Path: base + "/setups/{setup_id}/apply", OperationID: "applyLayoutSetup", Summary: "Open a saved setup", h: s.apiLayout("POST", "/setups/{setup_id}/apply")},
 		{Method: "POST", Path: base + "/setups/{setup_id}/default", OperationID: "defaultLayoutSetup", Summary: "Make a saved setup the one that opens by default", h: s.apiLayout("POST", "/setups/{setup_id}/default")},
 		{Method: "POST", Path: base + "/setups/{setup_id}/rename", OperationID: "renameLayoutSetup", Summary: "Rename a saved setup", Body: layoutRenameBody, h: s.apiLayout("POST", "/setups/{setup_id}/rename")},
 		{Method: "POST", Path: base + "/setups/{setup_id}/overwrite", OperationID: "overwriteLayoutSetup", Summary: "Replace a saved setup with the current arrangement", h: s.apiLayout("POST", "/setups/{setup_id}/overwrite")},
 		{Method: "DELETE", Path: base + "/setups/{setup_id}", OperationID: "deleteLayoutSetup", Summary: "Delete a saved setup", h: s.apiLayout("DELETE", "/setups/{setup_id}")},
-		{Method: "POST", Path: base + "/reset", OperationID: "resetLayout", Summary: "Reset a Phone screen to a saved setup or the standard layout", Body: layoutResetBody, h: s.apiLayout("POST", "/reset")},
+		{Method: "POST", Path: base + "/reset", OperationID: "resetLayout", Summary: "Reset a Phone screen to a saved setup or the standard layout", Body: layoutResetBody, BodyOptional: true, h: s.apiLayout("POST", "/reset")},
 		{Method: "POST", Path: base + "/role-layout", OperationID: "setRoleLayout", Summary: "Use the current arrangement as a role's starting layout (the core decides who may)", Body: layoutRoleBody, h: s.apiLayout("POST", "/role-layout")},
 	}
+	for i := range rs {
+		rs[i].Idempotent = rs[i].Method != http.MethodGet
+	}
+	return rs
 }
 
 // layoutReady answers the module's "not available" error when Phone has no core
@@ -74,6 +78,11 @@ func (s *Server) apiLayout(method, sub string) func(http.ResponseWriter, *http.R
 		}
 		if _, ok := pages[page]; !ok {
 			s.handleErr(w, notFound())
+			return
+		}
+		// The admin screen is for admins, so arranging it is too.
+		if page == layoutAdmin && !v.admin() {
+			s.handleErr(w, forbidden("admin only"))
 			return
 		}
 		path := "/api/v1/modules/" + ID + "/layout-pages/" + url.PathEscape(page) +
@@ -149,8 +158,12 @@ func layoutError(status int, raw []byte) error {
 		return forbidden(e.Message)
 	case "not_found":
 		return &inputError{Status: http.StatusNotFound, Code: "not_found", Msg: e.Message}
-	case "layout_limit":
-		return &inputError{Status: http.StatusConflict, Code: "layout_limit", Msg: e.Message}
+	case "layout_limit", "conflict", "idempotency_conflict":
+		// A setup limit, a setup name already used, or an Idempotency-Key used for
+		// another request.
+		return &inputError{Status: http.StatusConflict, Code: e.Code, Msg: e.Message}
+	case "scope_denied":
+		return &inputError{Status: http.StatusForbidden, Code: e.Code, Msg: e.Message}
 	}
 	if e.Code == "" {
 		e.Code = "core_error"

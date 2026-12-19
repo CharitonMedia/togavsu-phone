@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -17,8 +18,13 @@ type layoutAPICore struct {
 	modTok, ctxTok string
 	status         int
 	answer         string
+	// roles the verified viewer has (staff when empty); verify, when set, is the
+	// status the context check answers.
+	roles  string
+	verify int
 
 	mu    sync.Mutex
+	keys  []string
 	calls []string
 }
 
@@ -29,7 +35,15 @@ func (f *layoutAPICore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case r.URL.Path == "/api/v1/modules/phone/context-tokens/verify":
-		_, _ = io.WriteString(w, `{"viewer_user_id":"u-staff","roles":["staff"]}`)
+		if f.verify != 0 {
+			w.WriteHeader(f.verify)
+			return
+		}
+		roles := f.roles
+		if roles == "" {
+			roles = `"staff"`
+		}
+		_, _ = io.WriteString(w, `{"viewer_user_id":"u-1","roles":[`+roles+`]}`)
 		return
 	case r.URL.Path == "/api/v1/firm-profile":
 		_, _ = io.WriteString(w, `{"time_zone":"America/Chicago"}`)
@@ -38,6 +52,7 @@ func (f *layoutAPICore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	f.mu.Lock()
 	f.calls = append(f.calls, r.Method+" "+r.URL.Path+" "+strings.TrimSpace(string(body)))
+	f.keys = append(f.keys, r.Header.Get("Idempotency-Key"))
 	f.mu.Unlock()
 	status, answer := f.status, f.answer
 	if status == 0 {
@@ -90,9 +105,9 @@ func TestLayoutAgentEndpoints(t *testing.T) {
 		{"GET", "/api/layouts/calls", "", "GET " + base + "calls "},
 		{"POST", "/api/layouts/calls/panels/health/hide", "", "POST " + base + "calls/panels/health/hide {}"},
 		{"POST", "/api/layouts/matter/panels/meetings/up", `{"past":"calls"}`, "POST " + base + `matter/panels/meetings/up {"past":"calls"}`},
-		{"POST", "/api/layouts/admin/setups", `{"name":"Mine","default":true}`, "POST " + base + `admin/setups {"default":true,"name":"Mine"}`},
-		{"POST", "/api/layouts/admin/setups/s-1/apply", "", "POST " + base + "admin/setups/s-1/apply {}"},
-		{"POST", "/api/layouts/admin/setups/s-1/default", "", "POST " + base + "admin/setups/s-1/default {}"},
+		{"POST", "/api/layouts/calls/setups", `{"name":"Mine","default":true}`, "POST " + base + `calls/setups {"default":true,"name":"Mine"}`},
+		{"POST", "/api/layouts/matter/setups/s-1/apply", "", "POST " + base + "matter/setups/s-1/apply {}"},
+		{"POST", "/api/layouts/matter/setups/s-1/default", "", "POST " + base + "matter/setups/s-1/default {}"},
 		{"POST", "/api/layouts/softphone/setups/s-1/rename", `{"name":"Calls first"}`, "POST " + base + `softphone/setups/s-1/rename {"name":"Calls first"}`},
 		{"POST", "/api/layouts/softphone/setups/s-1/overwrite", "", "POST " + base + "softphone/setups/s-1/overwrite {}"},
 		{"DELETE", "/api/layouts/click-to-call/setups/s-1", "", "DELETE " + base + "click-to-call/setups/s-1 "},
@@ -107,6 +122,16 @@ func TestLayoutAgentEndpoints(t *testing.T) {
 		if got := fake.last(); got != strings.TrimSpace(c.want) && got != c.want {
 			t.Fatalf("%s %s called the core with %q, want %q", c.method, c.path, got, c.want)
 		}
+	}
+
+	// The caller's Idempotency-Key reaches the core.
+	r := httptest.NewRequest("POST", "/api/layouts/calls/reset", nil)
+	r.Header.Set(ContextHeader, fake.ctxTok)
+	r.Header.Set("Idempotency-Key", "reset-once")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusOK || fake.keys[len(fake.keys)-1] != "reset-once" {
+		t.Fatalf("idempotency key: %d %v", w.Code, fake.keys[len(fake.keys)-1])
 	}
 
 	// A token with only layouts:write gets the core's acknowledgement as is.
@@ -141,6 +166,9 @@ func TestLayoutAgentEndpointErrors(t *testing.T) {
 		{http.StatusForbidden, "forbidden", http.StatusForbidden, "forbidden"},
 		{http.StatusNotFound, "not_found", http.StatusNotFound, "not_found"},
 		{http.StatusConflict, "layout_limit", http.StatusConflict, "layout_limit"},
+		{http.StatusConflict, "conflict", http.StatusConflict, "conflict"},
+		{http.StatusConflict, "idempotency_conflict", http.StatusConflict, "idempotency_conflict"},
+		{http.StatusForbidden, "scope_denied", http.StatusForbidden, "scope_denied"},
 		{http.StatusInternalServerError, "internal", http.StatusInternalServerError, "internal"},
 	}
 	for _, c := range cases {
@@ -162,5 +190,83 @@ func TestLayoutAgentEndpointsWithoutCore(t *testing.T) {
 		if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), `"code":"core_unavailable"`) {
 			t.Fatalf("no core: %d %s", w.Code, w.Body)
 		}
+	}
+}
+
+// The admin screen's layout calls need an admin, as the screen does.
+func TestLayoutAgentEndpointsAdminScreen(t *testing.T) {
+	fake, h := layoutAPIServer(t)
+	before := len(fake.calls)
+	if w := callLayoutAPI(h, fake.ctxTok, "POST", "/api/layouts/admin/panels/staff/hide", ""); w.Code != http.StatusForbidden {
+		t.Fatalf("staff arranged the admin screen: %d %s", w.Code, w.Body)
+	}
+	if len(fake.calls) != before {
+		t.Fatal("a refused admin layout call reached the core")
+	}
+	fake.roles = `"admin"`
+	if w := callLayoutAPI(h, fake.ctxTok, "POST", "/api/layouts/admin/panels/staff/hide", ""); w.Code != http.StatusOK {
+		t.Fatalf("admin: %d %s", w.Code, w.Body)
+	}
+}
+
+// Only the core's refusal of the token is 401; a core that fails the context check
+// is unavailable.
+func TestLayoutAgentEndpointsContextCheck(t *testing.T) {
+	fake, h := layoutAPIServer(t)
+	for _, c := range []struct{ verify, want int }{
+		{http.StatusUnauthorized, http.StatusUnauthorized},
+		{http.StatusInternalServerError, http.StatusServiceUnavailable},
+		{http.StatusBadGateway, http.StatusServiceUnavailable},
+	} {
+		fake.verify = c.verify
+		if w := callLayoutAPI(h, fake.ctxTok, "GET", "/api/layouts/calls", ""); w.Code != c.want {
+			t.Fatalf("context check %d: %d %s", c.verify, w.Code, w.Body)
+		}
+	}
+	// A core that can't be reached at all.
+	dead := httptest.NewServer(http.NotFoundHandler())
+	dead.Close()
+	s := New(Config{Core: dead.URL, Token: fake.modTok, Log: log.New(io.Discard, "", 0)})
+	if w := callLayoutAPI(s.Handler(), fake.ctxTok, "GET", "/api/layouts/calls", ""); w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "core_unavailable") {
+		t.Fatalf("unreachable core: %d %s", w.Code, w.Body)
+	}
+}
+
+// The layout forms act only for the viewer the frame verified.
+func TestLayoutFormsUseTheVerifiedViewer(t *testing.T) {
+	fake, h := layoutAPIServer(t)
+	post := func(page, header, formTok string) *httptest.ResponseRecorder {
+		form := url.Values{"context": {formTok}, "page": {page}, "panel": {"calls"}, "op": {"hide"}, "back": {"/m/phone/matter"}}
+		r := httptest.NewRequest("POST", "/layout/panel", strings.NewReader(form.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if header != "" {
+			r.Header.Set(ContextHeader, header)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	before := len(fake.calls)
+	if w := post(layoutMatter, fakeToken(t, "context"), fake.ctxTok); w.Code != http.StatusForbidden {
+		t.Fatalf("a form token that differs from the frame's: %d", w.Code)
+	}
+	if w := post(layoutMatter, "", fakeToken(t, "context")); w.Code != http.StatusUnauthorized {
+		t.Fatalf("a token the core refuses: %d", w.Code)
+	}
+	if w := post(layoutAdmin, fake.ctxTok, fake.ctxTok); w.Code != http.StatusForbidden {
+		t.Fatalf("staff changed the admin screen: %d", w.Code)
+	}
+	if len(fake.calls) != before {
+		t.Fatal("a refused form reached the core's layout API")
+	}
+	if w := post(layoutMatter, fake.ctxTok, fake.ctxTok); w.Code != http.StatusSeeOther {
+		t.Fatalf("matching tokens: %d", w.Code)
+	}
+	if got := fake.last(); got != "POST /api/v1/modules/phone/layout-pages/matter/panels/calls/hide {\"past\":\"\"}" {
+		t.Fatalf("form call: %q", got)
+	}
+	fake.verify = http.StatusInternalServerError
+	if w := post(layoutMatter, "", fake.ctxTok); w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("core down during the context check: %d", w.Code)
 	}
 }

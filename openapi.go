@@ -108,6 +108,10 @@ func (rt route) operation() map[string]any {
 		}
 		params = append(params, p)
 	}
+	if rt.Idempotent {
+		params = append(params, map[string]any{"name": "Idempotency-Key", "in": "header", "required": false, "schema": str(""),
+			"description": "Optional; the core makes the change once for each key"})
+	}
 	status := rt.Status
 	if status == zero {
 		status = http.StatusOK
@@ -128,7 +132,7 @@ func (rt route) operation() map[string]any {
 	}
 	if rt.Body != nil {
 		op["requestBody"] = map[string]any{
-			"required": true,
+			"required": !rt.BodyOptional,
 			"content":  map[string]any{"application/json": map[string]any{"schema": rt.Body}},
 		}
 	}

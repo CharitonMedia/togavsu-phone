@@ -137,3 +137,37 @@ func TestOpenAPICoversEveryScreenAction(t *testing.T) {
 		t.Fatal("found no screen actions in the page templates")
 	}
 }
+
+// The layout calls list the Idempotency-Key the module passes to the core, and the
+// bodies an agent may leave out are not required.
+func TestOpenAPILayoutCalls(t *testing.T) {
+	paths := New(Config{}).openapiDoc()["paths"].(map[string]any)
+	op := func(path, method string) map[string]any {
+		return paths[path].(map[string]any)[method].(map[string]any)
+	}
+	hasKey := func(o map[string]any) bool {
+		params, _ := o["parameters"].([]any)
+		for _, p := range params {
+			if m := p.(map[string]any); m["in"] == "header" && m["name"] == "Idempotency-Key" && m["required"] == false {
+				return true
+			}
+		}
+		return false
+	}
+	for _, c := range []struct{ path, method string }{
+		{"/api/layouts/{page}/panels/{panel}/{op}", "post"}, {"/api/layouts/{page}/setups", "post"},
+		{"/api/layouts/{page}/setups/{setup_id}", "delete"}, {"/api/layouts/{page}/reset", "post"},
+	} {
+		if !hasKey(op(c.path, c.method)) {
+			t.Errorf("%s %s does not list Idempotency-Key", c.method, c.path)
+		}
+	}
+	if hasKey(op("/api/layouts/{page}", "get")) {
+		t.Error("the layout read lists Idempotency-Key")
+	}
+	for path, want := range map[string]bool{"/api/layouts/{page}/panels/{panel}/{op}": false, "/api/layouts/{page}/reset": false, "/api/layouts/{page}/setups": true} {
+		if got := op(path, "post")["requestBody"].(map[string]any)["required"]; got != want {
+			t.Errorf("%s body required %v, want %v", path, got, want)
+		}
+	}
+}

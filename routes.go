@@ -17,6 +17,10 @@ type route struct {
 	Query []apiParam
 	// Body is the JSON request body schema, or nil when the operation reads none.
 	Body map[string]any
+	// BodyOptional marks a body the caller may leave out.
+	BodyOptional bool
+	// Idempotent lists the Idempotency-Key header the operation passes to the core.
+	Idempotent bool
 	// Status is the success status code; zero means 200.
 	Status int
 	// Doc marks the routes that serve the OpenAPI document itself.
