@@ -186,4 +186,8 @@ func TestClickToCallDialsWithSoftphonePanelHidden(t *testing.T) {
 	if plain := k.framed(coretest.Attorney, "/modules/phone/tabs/softphone"); strings.Contains(plain.Body, "data-softphone") {
 		t.Fatalf("the intent changed the saved layout: %s", plain.Body)
 	}
+	// A reload of the original address has nothing left to dial, so the layout stands.
+	if again := k.framed(coretest.Attorney, "/modules/phone/tabs/softphone?intent="+url.QueryEscape(out.ID)); again.Code != http.StatusOK || strings.Contains(again.Body, "data-softphone") {
+		t.Fatalf("a claimed intent showed the hidden Softphone panel again: %d", again.Code)
+	}
 }

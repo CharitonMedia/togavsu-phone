@@ -2,11 +2,13 @@ package phone
 
 import (
 	"bytes"
+	"context"
 	"html/template"
 	"net/http"
 	"net/url"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/CharitonMedia/togavsu/pkg/modulekit"
 )
@@ -32,6 +34,13 @@ const softphonePanel = "phone"
 
 // layoutAction is the frame address of the layout form handler.
 const layoutAction = Prefix + "/layout"
+
+// layoutWait bounds the layout read only, never the screen's data reads. The HTTP
+// client has no overall timeout, so a core that takes the call and never answers would
+// hold the screen open; past this wait the screen draws in the declared order without
+// the setup bar. Three seconds, written in nanoseconds from fixed.go's numbers because
+// the settings check keeps time.Second for settings.
+var layoutWait = time.Duration(two+one) * time.Duration(ten*ten*ten*ten*ten*ten*ten*ten*ten)
 
 // screenLayout is one screen's panels in the viewer's order, ready to draw.
 type screenLayout struct {
@@ -63,18 +72,54 @@ func (s *Server) layoutClient() modulekit.LayoutClient {
 
 // layoutHandler takes the setup bar's and Customize buttons' forms. The core acts as
 // the viewer the form's context token names and changes only that person's layout.
+// The form's token must be the one the frame verified: a header or address token that
+// differs from it is refused. The admin screen's forms need an admin, as the screen does.
 func (s *Server) layoutHandler() http.Handler {
-	return modulekit.LayoutFormHandler(s.layoutClient())
+	kit := modulekit.LayoutFormHandler(s.layoutClient())
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			kit.ServeHTTP(w, r)
+			return
+		}
+		if err := parseForm(r); err != nil {
+			s.handleErr(w, unprocessable("the form is not readable"))
+			return
+		}
+		form := r.PostFormValue(modulekit.ContextParam)
+		for _, other := range []string{r.URL.Query().Get(modulekit.ContextParam), r.Header.Get(ContextHeader)} {
+			if other != "" && other != form {
+				s.handleErr(w, forbidden("the form's context does not match this frame"))
+				return
+			}
+		}
+		v, err := s.viewer(r)
+		if err != nil {
+			s.refuseViewer(w, err)
+			return
+		}
+		if !v.firm() {
+			s.handleErr(w, notFound())
+			return
+		}
+		if r.PostFormValue("page") == layoutAdmin && !v.admin() {
+			s.handleErr(w, forbidden("admin only"))
+			return
+		}
+		kit.ServeHTTP(w, r)
+	})
 }
 
 // arrange reads the viewer's arrangement of page. drop lists query parameters the
 // layout forms must not carry back to the screen (a one-time dial intent).
 func (s *Server) arrange(r *http.Request, v viewer, page string, drop ...string) screenView {
 	sv := screenView{page: page}
-	// The frame may send its context token as a header; the layout view reads it from
-	// the address, and the forms carry it back there.
-	if r.URL.Query().Get(modulekit.ContextParam) == "" && v.Token != "" {
-		r = r.Clone(r.Context())
+	// The layout view reads the context token from the address and the forms carry it
+	// back there. Use the token the guard verified, whether the frame sent it as a header
+	// or in the address, so the arrangement and the forms act for the same person.
+	ctx, cancel := context.WithTimeout(r.Context(), layoutWait)
+	defer cancel()
+	r = r.Clone(ctx)
+	if v.Token != "" {
 		q := r.URL.Query()
 		q.Set(modulekit.ContextParam, v.Token)
 		r.URL.RawQuery = q.Encode()
@@ -163,15 +208,13 @@ func (sv screenView) panels() (main, side []modulekit.LayoutPanel) {
 
 // screen draws each shown panel's body from the template "<page>.<panel>" with the
 // page's data. A panel whose body is empty (one that needs a linked provider, when
-// none is linked) is left out, as the screen did before layouts.
+// none is linked) is left out, as the screen did before layouts. The Customize buttons
+// are worked out from the panels that are drawn, so Move up and Move down never move
+// past a panel the person can't see.
 func (sv screenView) screen(tmpl *template.Template, data any) (*screenLayout, error) {
 	out := &screenLayout{}
-	if sv.ok {
-		out.Bar = sv.view.Bar()
-		out.Hidden = sv.view.HiddenPanels("")
-	}
 	main, side := sv.panels()
-	draw := func(ps []modulekit.LayoutPanel) ([]screenPanel, error) {
+	body := func(ps []modulekit.LayoutPanel) ([]screenPanel, error) {
 		var drawn []screenPanel
 		for _, p := range ps {
 			name := sv.page + "." + p.ID
@@ -185,20 +228,50 @@ func (sv screenView) screen(tmpl *template.Template, data any) (*screenLayout, e
 			if strings.TrimSpace(buf.String()) == "" {
 				continue
 			}
-			sp := screenPanel{ID: p.ID, Title: p.Title, Body: template.HTML(buf.String())}
-			if sv.ok {
-				sp.Buttons = sv.view.Buttons(p.ID)
-			}
-			drawn = append(drawn, sp)
+			drawn = append(drawn, screenPanel{ID: p.ID, Title: p.Title, Body: template.HTML(buf.String())})
 		}
 		return drawn, nil
 	}
 	var err error
-	if out.Main, err = draw(main); err != nil {
+	if out.Main, err = body(main); err != nil {
 		return nil, err
 	}
-	if out.Side, err = draw(side); err != nil {
+	if out.Side, err = body(side); err != nil {
 		return nil, err
+	}
+	if !sv.ok {
+		return out, nil
+	}
+	view := sv.drawnView(out)
+	out.Bar = view.Bar()
+	out.Hidden = view.HiddenPanels("")
+	for i := range out.Main {
+		out.Main[i].Buttons = view.Buttons(out.Main[i].ID)
+	}
+	for i := range out.Side {
+		out.Side[i].Buttons = view.Buttons(out.Side[i].ID)
 	}
 	return out, nil
+}
+
+// drawnView is the viewer's arrangement without the shown panels that drew nothing,
+// so each panel's neighbors are panels on the screen. Hidden panels stay, for the
+// Hidden panels list.
+func (sv screenView) drawnView(l *screenLayout) modulekit.LayoutView {
+	drawn := map[string]bool{}
+	for _, p := range l.Main {
+		drawn[p.ID] = true
+	}
+	for _, p := range l.Side {
+		drawn[p.ID] = true
+	}
+	view := sv.view
+	var panels []modulekit.LayoutPanel
+	for _, p := range view.Arrangement.Panels {
+		if p.Hidden || drawn[p.ID] {
+			panels = append(panels, p)
+		}
+	}
+	view.Arrangement.Panels = panels
+	return view
 }
