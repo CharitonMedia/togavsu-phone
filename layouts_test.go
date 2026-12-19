@@ -1,6 +1,8 @@
 package phone
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"html/template"
 	"io"
@@ -13,6 +15,16 @@ import (
 
 	"github.com/CharitonMedia/togavsu/pkg/modulekit"
 )
+
+// fakeToken is a fake token made at runtime, so no token is committed in a test.
+func fakeToken(t *testing.T, kind string) string {
+	t.Helper()
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		t.Fatal(err)
+	}
+	return kind + "-" + hex.EncodeToString(b)
+}
 
 func layoutTemplates(t *testing.T) *template.Template {
 	t.Helper()
@@ -66,10 +78,10 @@ func panelOrder(l *screenLayout) string {
 }
 
 // sample is page data that fills every panel of every screen.
-func sample() pageData {
+func sample(ctxTok string) pageData {
 	return pageData{
 		HasProvider: true, Providers: []string{"phone-fake"}, MeetingProviders: []string{"phone-fake"},
-		Viewer: viewer{Token: "synthetic-context"}, Classes: numberClasses,
+		Viewer: viewer{Token: ctxTok}, Classes: numberClasses,
 		Health:      map[string]any{"providers": "1"},
 		Matter:      &matterBrief{ID: "m1", Number: "2026-0001", Name: "Sample v. Placeholder"},
 		Softphone:   &softphoneDescriptor{EmbedURL: "https://phone.example.test/embed", AllowedOrigin: "https://phone.example.test"},
@@ -81,9 +93,10 @@ func sample() pageData {
 // With no core to answer, each screen still draws, in the declared order, with no
 // setup bar and no Customize buttons.
 func TestScreensFallBackToDeclaredOrder(t *testing.T) {
+	modTok, ctxTok := fakeToken(t, "module"), fakeToken(t, "context")
 	dead := httptest.NewServer(http.NotFoundHandler())
 	dead.Close()
-	s := New(Config{Core: dead.URL, Token: "synthetic-token", Log: log.New(io.Discard, "", 0)})
+	s := New(Config{Core: dead.URL, Token: modTok, Log: log.New(io.Discard, "", 0)})
 	tmpl := layoutTemplates(t)
 	want := map[string]string{
 		layoutCalls:       "queue meetings pending meeting-link health|",
@@ -94,12 +107,12 @@ func TestScreensFallBackToDeclaredOrder(t *testing.T) {
 		layoutContactCall: "contact call|",
 	}
 	for page, order := range want {
-		r := httptest.NewRequest("GET", "/"+page+"?context=synthetic-context&edit=1", nil)
-		sv := s.arrange(r, viewer{Token: "synthetic-context"}, page)
+		r := httptest.NewRequest("GET", "/"+page+"?context="+ctxTok+"&edit=1", nil)
+		sv := s.arrange(r, viewer{Token: ctxTok}, page)
 		if sv.ok {
 			t.Fatalf("%s: a dead core gave an arrangement", page)
 		}
-		l, err := sv.screen(tmpl, sample())
+		l, err := sv.screen(tmpl, sample(ctxTok))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -111,7 +124,7 @@ func TestScreensFallBackToDeclaredOrder(t *testing.T) {
 		}
 	}
 	// A panel that needs a provider is left out when none is linked, as before layouts.
-	r := httptest.NewRequest("GET", "/calls?context=synthetic-context", nil)
+	r := httptest.NewRequest("GET", "/calls?context="+ctxTok, nil)
 	l, err := s.arrange(r, viewer{}, layoutCalls).screen(tmpl, pageData{})
 	if err != nil {
 		t.Fatal(err)
@@ -148,21 +161,24 @@ func (f *fakeLayoutCore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // The screen draws the core's order for the viewer, and a Customize form changes it.
 func TestScreenDrawsViewerOrderAndPanelOp(t *testing.T) {
+	modTok, ctxTok, csrf := fakeToken(t, "module"), fakeToken(t, "context"), fakeToken(t, "csrf")
 	fake := &fakeLayoutCore{panels: []modulekit.LayoutPanel{
 		{ID: "meetings", Title: "Meetings on this matter", Column: "main"},
 		{ID: "calls", Title: "Calls on this matter", Column: "side", Side: true},
 	}}
 	core := httptest.NewServer(fake)
 	defer core.Close()
-	s := New(Config{Core: core.URL, Token: "synthetic-token", Log: log.New(io.Discard, "", 0)})
+	s := New(Config{Core: core.URL, Token: modTok, Log: log.New(io.Discard, "", 0)})
 	tmpl := layoutTemplates(t)
 	open := func(query string) *screenLayout {
-		r := httptest.NewRequest("GET", "/matter?context=synthetic-context"+query, nil)
-		sv := s.arrange(r, viewer{Token: "synthetic-context", SessionCSRF: "synthetic-csrf"}, layoutMatter)
+		r := httptest.NewRequest("GET", "/matter?context="+ctxTok+query, nil)
+		// The kit copies the frame's session CSRF header into each layout form.
+		r.Header.Set(modulekit.FrameSessionCSRFHeader, csrf)
+		sv := s.arrange(r, viewer{Token: ctxTok}, layoutMatter)
 		if !sv.ok {
 			t.Fatal("no arrangement from the core")
 		}
-		l, err := sv.screen(tmpl, sample())
+		l, err := sv.screen(tmpl, sample(ctxTok))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -175,12 +191,12 @@ func TestScreenDrawsViewerOrderAndPanelOp(t *testing.T) {
 	if !strings.Contains(string(l.Bar), `class="page-setups"`) || !strings.Contains(string(l.Bar), `action="/m/phone/layout/reset"`) {
 		t.Fatalf("setup bar: %s", l.Bar)
 	}
-	if !strings.Contains(string(l.Main[0].Buttons), `aria-label="Hide: Meetings on this matter"`) || !strings.Contains(string(l.Bar), `name="csrf" value="synthetic-csrf"`) {
+	if !strings.Contains(string(l.Main[0].Buttons), `aria-label="Hide: Meetings on this matter"`) || !strings.Contains(string(l.Bar), `name="csrf" value="`+csrf+`"`) {
 		t.Fatalf("customize buttons: %s", l.Main[0].Buttons)
 	}
 
-	form := url.Values{"context": {"synthetic-context"}, "page": {layoutMatter}, "panel": {"calls"}, "op": {modulekit.PanelHide},
-		"edit": {"1"}, "back": {"/m/phone/matter?context=synthetic-context"}}
+	form := url.Values{"context": {ctxTok}, "page": {layoutMatter}, "panel": {"calls"}, "op": {modulekit.PanelHide},
+		"edit": {"1"}, "back": {"/m/phone/matter?context=" + ctxTok}}
 	req := httptest.NewRequest("POST", "/layout/panel", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
@@ -192,7 +208,7 @@ func TestScreenDrawsViewerOrderAndPanelOp(t *testing.T) {
 		t.Fatalf("after hide %q", got)
 	}
 	for _, h := range fake.tokens {
-		if h != "Bearer synthetic-token synthetic-context" {
+		if h != "Bearer "+modTok+" "+ctxTok {
 			t.Fatalf("layout call did not carry the module token and viewer context: %q", h)
 		}
 	}
@@ -200,27 +216,61 @@ func TestScreenDrawsViewerOrderAndPanelOp(t *testing.T) {
 
 // A frame that sends the context token as a header still gets the setup bar.
 func TestScreenReadsHeaderContext(t *testing.T) {
+	modTok, ctxTok := fakeToken(t, "module"), fakeToken(t, "context")
 	fake := &fakeLayoutCore{panels: []modulekit.LayoutPanel{{ID: "calls", Title: "Calls on this matter", Column: "main"}}}
 	core := httptest.NewServer(fake)
 	defer core.Close()
-	s := New(Config{Core: core.URL, Token: "synthetic-token", Log: log.New(io.Discard, "", 0)})
+	s := New(Config{Core: core.URL, Token: modTok, Log: log.New(io.Discard, "", 0)})
 	r := httptest.NewRequest("GET", "/matter", nil)
-	r.Header.Set(ContextHeader, "synthetic-context")
-	if sv := s.arrange(r, viewer{Token: "synthetic-context"}, layoutMatter); !sv.ok || !strings.Contains(sv.view.Back, "context=synthetic-context") {
+	r.Header.Set(ContextHeader, ctxTok)
+	if sv := s.arrange(r, viewer{Token: ctxTok}, layoutMatter); !sv.ok || !strings.Contains(sv.view.Back, "context="+ctxTok) {
 		t.Fatalf("header context: %+v", sv.view.Back)
 	}
 }
 
 // A one-time dial intent is not carried back by the layout forms.
 func TestSoftphoneLayoutFormsDropIntent(t *testing.T) {
+	modTok, ctxTok, intent := fakeToken(t, "module"), fakeToken(t, "context"), fakeToken(t, "intent")
 	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(modulekit.LayoutArrangement{Page: "m.phone.softphone", Panels: []modulekit.LayoutPanel{{ID: "phone", Title: "Softphone", Column: "main"}}})
 	}))
 	defer core.Close()
-	s := New(Config{Core: core.URL, Token: "synthetic-token", Log: log.New(io.Discard, "", 0)})
-	r := httptest.NewRequest("GET", "/softphone?context=synthetic-context&intent=synthetic-intent", nil)
-	sv := s.arrange(r, viewer{Token: "synthetic-context"}, layoutSoftphone, "intent")
-	if !sv.ok || strings.Contains(sv.view.Back, "intent") || !strings.Contains(sv.view.Back, "context=synthetic-context") {
+	s := New(Config{Core: core.URL, Token: modTok, Log: log.New(io.Discard, "", 0)})
+	r := httptest.NewRequest("GET", "/softphone?context="+ctxTok+"&intent="+intent, nil)
+	sv := s.arrange(r, viewer{Token: ctxTok}, layoutSoftphone, "intent")
+	if !sv.ok || strings.Contains(sv.view.Back, "intent") || !strings.Contains(sv.view.Back, "context="+ctxTok) {
 		t.Fatalf("back address: %+v", sv.view.Back)
+	}
+}
+
+// A dial intent shows the Softphone panel for that visit even when the viewer hid it,
+// because the intent is claimed once and only that panel dials it.
+func TestDialIntentRevealsHiddenSoftphonePanel(t *testing.T) {
+	modTok, ctxTok := fakeToken(t, "module"), fakeToken(t, "context")
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(modulekit.LayoutArrangement{Page: "m.phone.softphone", Panels: []modulekit.LayoutPanel{
+			{ID: "provider", Title: "Phone provider", Column: "main"},
+			{ID: "phone", Title: "Softphone", Column: "main", Hidden: true, Order: 1}}})
+	}))
+	defer core.Close()
+	s := New(Config{Core: core.URL, Token: modTok, Log: log.New(io.Discard, "", 0)})
+	tmpl := layoutTemplates(t)
+	r := httptest.NewRequest("GET", "/softphone?context="+ctxTok, nil)
+	sv := s.arrange(r, viewer{Token: ctxTok}, layoutSoftphone, "intent")
+	if l, err := sv.screen(tmpl, sample(ctxTok)); err != nil || panelOrder(l) != "provider|" {
+		t.Fatalf("hidden softphone panel drawn: %v", err)
+	}
+	sv.reveal(softphonePanel)
+	l, err := sv.screen(tmpl, sample(ctxTok))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := panelOrder(l); got != "provider phone|" || !strings.Contains(string(l.Main[1].Body), "data-softphone") {
+		t.Fatalf("revealed order %q", got)
+	}
+	// The next visit, with no intent, still follows the viewer's layout.
+	sv = s.arrange(r, viewer{Token: ctxTok}, layoutSoftphone, "intent")
+	if l, _ := sv.screen(tmpl, sample(ctxTok)); panelOrder(l) != "provider|" {
+		t.Fatalf("reveal changed the arrangement: %q", panelOrder(l))
 	}
 }

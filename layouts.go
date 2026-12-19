@@ -27,6 +27,9 @@ const (
 	layoutContactCall = "contact-call"
 )
 
+// softphonePanel is the Softphone screen's panel that dials a click-to-call intent.
+const softphonePanel = "phone"
+
 // layoutAction is the frame address of the layout form handler.
 const layoutAction = Prefix + "/layout"
 
@@ -85,9 +88,23 @@ func (s *Server) arrange(r *http.Request, v viewer, page string, drop ...string)
 	if len(drop) > zero {
 		view.Back = withoutParams(view.Back, drop...)
 	}
-	view.CSRF = v.SessionCSRF
 	sv.view, sv.ok = view, true
 	return sv
+}
+
+// reveal shows a hidden panel for this visit only; the viewer's saved layout stays as
+// it is. The panels are copied so the arrangement the core sent is not changed.
+func (sv *screenView) reveal(panel string) {
+	if !sv.ok {
+		return
+	}
+	panels := append([]modulekit.LayoutPanel(nil), sv.view.Arrangement.Panels...)
+	for i := range panels {
+		if panels[i].ID == panel {
+			panels[i].Hidden = false
+		}
+	}
+	sv.view.Arrangement.Panels = panels
 }
 
 func withoutParams(addr string, names ...string) string {

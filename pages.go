@@ -122,8 +122,13 @@ func (s *Server) softphonePage(w http.ResponseWriter, r *http.Request, v viewer)
 		return
 	}
 	ctx := r.Context()
+	// Resolve the layout first. A dial intent is claimed once, so the panel that dials
+	// it must be drawn: an incoming intent shows the Softphone panel for this visit
+	// even when the viewer hid it.
+	sv := s.arrange(r, v, layoutSoftphone, "intent")
 	var intent dialIntent
 	if id := r.URL.Query().Get("intent"); id != "" && d.HasProvider {
+		sv.reveal(softphonePanel)
 		if intent, err = s.takeDialIntent(ctx, v.UserID, id); err != nil {
 			s.handleErr(w, err)
 			return
@@ -156,7 +161,6 @@ func (s *Server) softphonePage(w http.ResponseWriter, r *http.Request, v viewer)
 		}
 
 	}
-	sv := s.arrange(r, v, layoutSoftphone, "intent")
 	d.layout = &sv
 	s.render(w, "softphone.html", d)
 }

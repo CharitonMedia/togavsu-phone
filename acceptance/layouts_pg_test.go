@@ -125,3 +125,65 @@ func TestPhoneScreensArrangedPerPerson(t *testing.T) {
 		t.Fatalf("contact call: %q", drawnPanels(body))
 	}
 }
+
+// Phone's layout agent endpoints change only the caller's arrangement, through the
+// core, and refuse a page Phone does not declare.
+func TestPhoneLayoutAgentEndpoints(t *testing.T) {
+	k, _ := installedWithProvider(t)
+	tok := k.ctx(coretest.Staff, "")
+	r := k.want(k.doTok(k.As(coretest.Staff), tok, http.MethodGet, "/api/layouts/calls", nil), http.StatusOK)
+	if !strings.Contains(r.Body, `"id":"health"`) {
+		t.Fatalf("arrangement read: %s", r.Body)
+	}
+	k.want(k.doTok(k.As(coretest.Staff), tok, http.MethodPost, "/api/layouts/calls/panels/health/hide", map[string]any{}), http.StatusOK)
+	k.want(k.doTok(k.As(coretest.Staff), tok, http.MethodPost, "/api/layouts/calls/panels/meetings/up", map[string]any{"past": "queue"}), http.StatusOK)
+	if body, _ := k.screen(coretest.Staff, "/calls", ""); drawnPanels(body) != "meetings queue pending meeting-link|" {
+		t.Fatalf("staff Calls after the agent calls: %q", drawnPanels(body))
+	}
+	if body, _ := k.screen(coretest.Attorney, "/calls", ""); drawnPanels(body) != "queue meetings pending meeting-link health|" {
+		t.Fatalf("the attorney's Calls changed: %q", drawnPanels(body))
+	}
+	r = k.want(k.doTok(k.As(coretest.Staff), tok, http.MethodPost, "/api/layouts/calls/setups", map[string]any{"name": "Meetings first"}), http.StatusOK)
+	var saved struct {
+		Setups []struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"setups"`
+	}
+	k.decode(r, &saved)
+	if len(saved.Setups) != 1 || saved.Setups[0].Name != "Meetings first" {
+		t.Fatalf("saved setup: %s", r.Body)
+	}
+	k.want(k.doTok(k.As(coretest.Staff), tok, http.MethodPost, "/api/layouts/calls/setups/"+saved.Setups[0].ID+"/rename", map[string]any{"name": "Calls review"}), http.StatusOK)
+	k.want(k.doTok(k.As(coretest.Staff), tok, http.MethodPost, "/api/layouts/calls/reset", map[string]any{"setup_id": string(modulekit.LayoutStandard)}), http.StatusOK)
+	if body, _ := k.screen(coretest.Staff, "/calls", ""); drawnPanels(body) != "queue meetings pending meeting-link health|" {
+		t.Fatalf("staff Calls after reset: %q", drawnPanels(body))
+	}
+	k.want(k.doTok(k.As(coretest.Staff), tok, http.MethodDelete, "/api/layouts/calls/setups/"+saved.Setups[0].ID, nil), http.StatusOK)
+	k.want(k.doTok(k.As(coretest.Staff), tok, http.MethodGet, "/api/layouts/billing", nil), http.StatusNotFound)
+}
+
+// A person who hid the Softphone panel still dials a click-to-call: the intent shows
+// the panel for that visit, and the next visit follows their layout again.
+func TestClickToCallDialsWithSoftphonePanelHidden(t *testing.T) {
+	k, _ := installedWithProvider(t)
+	w := k.world()
+	k.ensureStaffMapping()
+	tok := k.ctx(coretest.Attorney, "")
+	k.want(k.doTok(k.As(coretest.Attorney), tok, http.MethodPost, "/api/layouts/softphone/panels/phone/hide", map[string]any{}), http.StatusOK)
+	if plain := k.framed(coretest.Attorney, "/modules/phone/tabs/softphone"); strings.Contains(plain.Body, "data-softphone") {
+		t.Fatalf("the hidden Softphone panel is drawn: %s", plain.Body)
+	}
+	r := k.want(k.clickToCall(coretest.Attorney, map[string]any{"to_e164": averyNumber, "contact_id": w.Avery, "matter_id": w.Matter}), http.StatusCreated)
+	var out struct {
+		ID string `json:"id"`
+	}
+	k.decode(r, &out)
+	first := k.framed(coretest.Attorney, "/modules/phone/tabs/softphone?intent="+url.QueryEscape(out.ID))
+	if first.Code != http.StatusOK || !strings.Contains(first.Body, `data-dial="&#43;`+strings.TrimPrefix(averyNumber, "+")+`"`) {
+		t.Fatalf("a hidden Softphone panel lost the call: %d %s", first.Code, first.Body)
+	}
+	if plain := k.framed(coretest.Attorney, "/modules/phone/tabs/softphone"); strings.Contains(plain.Body, "data-softphone") {
+		t.Fatalf("the intent changed the saved layout: %s", plain.Body)
+	}
+}
