@@ -4,7 +4,7 @@
 # go.mod pins current core main, which includes it.
 id: phone
 name: Phone and meetings
-version: "1.0.1"
+version: "1.0.2"
 author: Chariton Media
 homepage: https://github.com/CharitonMedia/togavsu-phone
 license: Same as Togavsu
@@ -92,6 +92,61 @@ sidebar:
     section: communications
     icon: inbox
     order: 120
+layout_pages:
+  - id: calls
+    title: Calls
+    panels:
+      - id: queue
+        title: Calls to triage
+      - id: meetings
+        title: Meetings and video bookings
+      - id: pending
+        title: Pending transcripts and artifacts
+      - id: meeting-link
+        title: Create video meeting link
+      - id: health
+        title: Health
+  - id: matter
+    title: Calls and meetings
+    panels:
+      - id: calls
+        title: Calls on this matter
+      - id: meetings
+        title: Meetings on this matter
+  - id: admin
+    title: Phone admin
+    panels:
+      - id: provider
+        title: Phone provider
+      - id: staff
+        title: Staff mapping
+      - id: numbers
+        title: Number classes
+      - id: settings
+        title: Calls access and defaults
+      - id: backfill
+        title: Backfill
+  - id: softphone
+    title: Softphone
+    panels:
+      - id: provider
+        title: Phone provider
+      - id: phone
+        title: Softphone
+  - id: click-to-call
+    title: Click to call
+    panels:
+      - id: people
+        title: Numbers on this matter
+      - id: dial
+        title: Dial a number
+  - id: contact-call
+    title: Call
+    panels:
+      - id: contact
+        title: Who you are calling
+      - id: call
+        title: Call
 help:
   heading: Phone and meetings
   pages:
@@ -107,6 +162,8 @@ help:
         - Inbound calls that don't match one contact and one open matter land in triage.
         - Click to call, from a matter or a contact's phone row, writes an outbound intent and opens the **Softphone** tab, which dials once the provider's phone is ready. Reloading that tab does not dial again.
         - Recordings, transcripts and voicemails file onto the matched matter as core files.
+
+        Each person can arrange the Calls, Softphone, Phone admin and matter screens with **Customize**: move, hide or show panels, and save setups.
 
         Every action is also a JSON endpoint under `/m/phone/api/`, described at `/m/phone/api/openapi.json`.
 

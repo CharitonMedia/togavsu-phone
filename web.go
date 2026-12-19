@@ -272,6 +272,9 @@ type pageData struct {
 	MeetingProviders []string
 	Dial             *dialTarget
 	ContactCall      *contactCall
+	// Layout is the screen's panels in the viewer's order; render fills it from layout.
+	Layout *screenLayout
+	layout *screenView
 }
 
 // dialTarget is the call a click-to-call softphone tab is about to dial.
@@ -312,6 +315,13 @@ func (s *Server) render(w http.ResponseWriter, name string, data pageData) {
 	if err != nil {
 		http.Error(w, "template", http.StatusInternalServerError)
 		return
+	}
+	if data.layout != nil {
+		if data.Layout, err = data.layout.screen(tmpl, data); err != nil {
+			s.c.Log.Printf("phone render %s panels: %v", name, err)
+			http.Error(w, "template", http.StatusInternalServerError)
+			return
+		}
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")

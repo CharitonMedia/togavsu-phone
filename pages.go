@@ -110,6 +110,8 @@ func (s *Server) callsPage(w http.ResponseWriter, r *http.Request, v viewer) {
 		s.handleErr(w, err)
 		return
 	}
+	sv := s.arrange(r, v, layoutCalls)
+	d.layout = &sv
 	s.render(w, "calls.html", d)
 }
 
@@ -154,6 +156,8 @@ func (s *Server) softphonePage(w http.ResponseWriter, r *http.Request, v viewer)
 		}
 
 	}
+	sv := s.arrange(r, v, layoutSoftphone, "intent")
+	d.layout = &sv
 	s.render(w, "softphone.html", d)
 }
 
@@ -191,6 +195,8 @@ func (s *Server) adminPage(w http.ResponseWriter, r *http.Request, v viewer) {
 		s.handleErr(w, err)
 		return
 	}
+	sv := s.arrange(r, v, layoutAdmin)
+	d.layout = &sv
 	s.render(w, "admin.html", d)
 }
 
@@ -233,6 +239,8 @@ func (s *Server) matterPage(w http.ResponseWriter, r *http.Request, v viewer) {
 		return
 	}
 	d.Meetings = meetings
+	sv := s.arrange(r, v, layoutMatter)
+	d.layout = &sv
 	s.render(w, "matter.html", d)
 }
 
@@ -253,6 +261,8 @@ func (s *Server) clickToCallPage(w http.ResponseWriter, r *http.Request, v viewe
 			return
 		}
 	}
+	sv := s.arrange(r, v, layoutClickToCall)
+	d.layout = &sv
 	s.render(w, "clicktocall.html", d)
 }
 
@@ -341,6 +351,8 @@ func (s *Server) contactCallPage(w http.ResponseWriter, r *http.Request, v viewe
 		s.handleErr(w, err)
 		return
 	}
+	sv := s.arrange(r, v, layoutContactCall)
+	d.layout = &sv
 	s.render(w, "contactcall.html", d)
 }
 
