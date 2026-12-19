@@ -28,6 +28,10 @@ permissions:
     reason: Match meetings to calendar events that hold the provider meeting id.
   - scope: calendar:write
     reason: Write the provider meeting id on a core calendar video booking.
+  - scope: layouts:read
+    reason: Show each person's arrangement of the Phone screens.
+  - scope: layouts:write
+    reason: Save each person's changes to how the Phone screens are arranged.
   - scope: events:read
     reason: Hear contract events from linked phone and meetings providers.
   - scope: events:write
@@ -197,6 +201,7 @@ help:
         Actions: POST click-to-call, numbers/classify, calls/{call_id}/assign, reassociate, dismiss, handled, retry and intake; meetings/create-link; meetings/{meeting_id}/assign, handled, dismiss and retry; backfill, staff-mappings and settings. All paths are under /m/phone/api/.
         POST calls/{call_id}/intake returns lead_id, phone_number and navigate (module, tab and params). The staff page passes navigate to the core frame bridge.
         POST click-to-call returns navigate to the Softphone tab with the intent when the provider embeds a softphone; that tab dials it once. Without an embed, Phone asks the provider to place the call.
+        Screen layouts: GET layouts/{page} reads your arrangement of a Phone screen. POST layouts/{page}/panels/{panel}/{op} hides, shows or moves a panel (op is hide, show, up, down, side or main; send {"past": "<panel id>"} to move past a shown panel). POST layouts/{page}/setups saves a named setup ({"name", "default"}). POST layouts/{page}/setups/{setup_id}/apply, default, rename ({"name"}) and overwrite work on a saved setup, and DELETE layouts/{page}/setups/{setup_id} deletes one. POST layouts/{page}/reset opens a saved setup ({"setup_id"}) or the standard layout. POST layouts/{page}/role-layout ({"role"}) makes the current arrangement a role's starting layout; the core decides who may. The pages are calls, matter, admin, softphone, click-to-call and contact-call. Each call changes only your layout and answers the core's arrangement.
         Browser forms, HTMX posts and agents authenticate with core-issued context tokens.
 events: [calendar_event.created, calendar_event.updated, calendar_event.deleted]
 emits: [call_associated, call_reassociated, call_dismissed, meeting_associated]
