@@ -3,18 +3,15 @@
 The module pins current core main (295a614, December 7, 2026), which includes core
 update 2i. Runtime dependencies are declared in `package/pending.yaml`. All success
 paths run on the real core; contract fixtures implement the approved contracts in
-test code only. The suite also passes against core PR 127 (module event delivery by
-read scope and wall); every subscription holds its read scope (`calendar_event.*`
-needs `calendar:read`), and contract events are targeted deliveries. Under PR 127 a
-calendar event about a walled matter is no longer queued for Phone; the walled
-acceptance case then delivers a core-signed copy, as one queued before the wall
-would arrive, and Phone still acknowledges it without a provider call.
+test code only. Every subscription holds its read scope (`calendar_event.*` needs
+`calendar:read`), and contract events are targeted deliveries. Every signed-in
+staff, attorney and admin user reaches every matter.
 
 ## Closed by core update 2d
 
 - **CORE-30 / CU2-02 contact-matters read:** uses the public
   `GET /api/v1/matter-parties?contact_id=...` with pagination, followed by matter
-  gets. Lists silently omit protected records. Exactly one visible open/on-hold
+  gets. Lists omit records the caller can't read. Exactly one visible open/on-hold
   matter auto-associates; zero or multiple candidates retain the neutral
   "Couldn't match this automatically." note. A matter disappearing between the
   two reads remains an incomplete result and requires triage or an explicit
@@ -60,7 +57,7 @@ would arrive, and Phone still acknowledges it without a provider call.
   module runtime code never accesses core tables. Invalid-binding cases keep v1 valid while removing or
   tampering with the sender/v2 headers. A real core calendar event reaches
   calendar handling, while a module signing the same core body is refused.
-  Existing timestamp, concurrency, walled-matching and orphan triage tests remain
+  Existing timestamp, concurrency, matching and orphan triage tests remain
   enabled, including `TestUnknownNumberRemainsOrphan`.
 
 ## Closed by core update 2i and intake.handoff.v1

@@ -63,8 +63,8 @@ func TestCallTargetsAndContactCallEndpoints(t *testing.T) {
 	k.want(k.doTok(bot, token, "GET", "/api/contact-call?phone_id="+url.QueryEscape(w.AveryPhone), nil), http.StatusOK)
 }
 
-// The new endpoints refuse a missing or invalid context token, a role outside
-// the firm, and a walled matter.
+// The new endpoints refuse a missing or invalid context token and a role
+// outside the firm. Staff and attorneys both see every matter.
 func TestCallTargetsAndContactCallRefusals(t *testing.T) {
 	k, _ := installedWithProvider(t)
 	w := k.world()
@@ -93,9 +93,7 @@ func TestCallTargetsAndContactCallRefusals(t *testing.T) {
 			}
 		}
 	}
-	// Staff outside a matter wall can't list that matter's numbers.
-	k.wallMatter(w.Matter)
-	k.want(k.do(coretest.Staff, "GET", paths[0], "", nil), http.StatusNotFound)
+	k.want(k.do(coretest.Staff, "GET", paths[0], "", nil), http.StatusOK)
 	k.want(k.do(coretest.Attorney, "GET", paths[0], "", nil), http.StatusOK)
 }
 

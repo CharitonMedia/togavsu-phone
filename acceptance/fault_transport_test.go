@@ -34,8 +34,8 @@ func (f *faultTransport) set(path string, fail bool) {
 	f.paths[path] = fail
 }
 
-// afterRead changes real core state after a successful read, to exercise walls
-// changing between a party listing and its matter GET. It fabricates no response.
+// afterRead changes real core state after a successful read, to exercise core
+// state changing between two reads. It fabricates no response.
 func (f *faultTransport) afterRead(path string, after func()) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
