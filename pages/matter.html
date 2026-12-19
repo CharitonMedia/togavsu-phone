@@ -1,1 +1,3 @@
-{{template "head" .}}{{if .HasProvider}}<h2>Calls on this matter</h2>{{template "callrows" .}}<h2>Meetings on this matter</h2>{{template "meetingrows" .}}{{end}}{{template "foot" .}}
+{{template "head" .}}{{template "screen" .}}{{template "foot" .}}
+{{define "matter.calls"}}{{if .HasProvider}}{{template "callrows" .}}{{end}}{{end}}
+{{define "matter.meetings"}}{{if .HasProvider}}{{template "meetingrows" .}}{{end}}{{end}}

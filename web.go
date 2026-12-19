@@ -81,6 +81,12 @@ func (s *Server) viewer(r *http.Request) (viewer, error) {
 		MatterID *string  `json:"matter_id"`
 	}
 	if err := s.call(r.Context(), http.MethodPost, "/api/v1/modules/"+ID+"/context-tokens/verify", tok, nil, &out); err != nil {
+		// Only the core's refusal of the token means the viewer must sign in again. A core
+		// that can't be reached, or fails, is unavailable: try again later.
+		var ae *apiError
+		if errors.As(err, &ae) && ae.Status >= http.StatusInternalServerError {
+			return viewer{}, &apiError{Code: "core_unavailable", Message: "The core is unavailable; try again", Status: http.StatusServiceUnavailable}
+		}
 		return viewer{}, errNoViewer
 	}
 	v := viewer{UserID: out.UserID, Roles: out.Roles, Token: tok, SessionCSRF: r.Header.Get(modulekit.FrameSessionCSRFHeader)}
@@ -121,7 +127,7 @@ func (s *Server) guard(adminOnly bool, h func(http.ResponseWriter, *http.Request
 	return func(w http.ResponseWriter, r *http.Request) {
 		v, err := s.viewer(r)
 		if err != nil {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"code": "unauthorized", "message": err.Error()})
+			s.refuseViewer(w, err)
 			return
 		}
 		if !v.firm() {
@@ -150,6 +156,17 @@ func (s *Server) guard(adminOnly bool, h func(http.ResponseWriter, *http.Request
 		}
 		h(w, r, v)
 	}
+}
+
+// refuseViewer answers a failed context check: 503 when the core is unavailable, else
+// 401 because the core refused the token.
+func (s *Server) refuseViewer(w http.ResponseWriter, err error) {
+	var ae *apiError
+	if errors.As(err, &ae) {
+		s.handleErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusUnauthorized, map[string]string{"code": "unauthorized", "message": err.Error()})
 }
 
 func (s *Server) handleErr(w http.ResponseWriter, err error) {
@@ -272,6 +289,9 @@ type pageData struct {
 	MeetingProviders []string
 	Dial             *dialTarget
 	ContactCall      *contactCall
+	// Layout is the screen's panels in the viewer's order; render fills it from layout.
+	Layout *screenLayout
+	layout *screenView
 }
 
 // dialTarget is the call a click-to-call softphone tab is about to dial.
@@ -312,6 +332,13 @@ func (s *Server) render(w http.ResponseWriter, name string, data pageData) {
 	if err != nil {
 		http.Error(w, "template", http.StatusInternalServerError)
 		return
+	}
+	if data.layout != nil {
+		if data.Layout, err = data.layout.screen(tmpl, data); err != nil {
+			s.c.Log.Printf("phone render %s panels: %v", name, err)
+			http.Error(w, "template", http.StatusInternalServerError)
+			return
+		}
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")

@@ -110,6 +110,8 @@ func (s *Server) callsPage(w http.ResponseWriter, r *http.Request, v viewer) {
 		s.handleErr(w, err)
 		return
 	}
+	sv := s.arrange(r, v, layoutCalls)
+	d.layout = &sv
 	s.render(w, "calls.html", d)
 }
 
@@ -120,6 +122,11 @@ func (s *Server) softphonePage(w http.ResponseWriter, r *http.Request, v viewer)
 		return
 	}
 	ctx := r.Context()
+	// Resolve the layout first. A dial intent is claimed once, so the panel that dials
+	// it must be drawn: a live intent the viewer just claimed shows the Softphone panel
+	// for this visit even when the viewer hid it. A reload, an expired intent or another
+	// person's intent has nothing to dial and keeps the viewer's layout.
+	sv := s.arrange(r, v, layoutSoftphone, "intent")
 	var intent dialIntent
 	if id := r.URL.Query().Get("intent"); id != "" && d.HasProvider {
 		if intent, err = s.takeDialIntent(ctx, v.UserID, id); err != nil {
@@ -150,10 +157,12 @@ func (s *Server) softphonePage(w http.ResponseWriter, r *http.Request, v viewer)
 			d.Softphone = &soft
 			if intent.ToE164 != "" {
 				d.Dial = s.dialTarget(r.Context(), v, intent)
+				sv.reveal(softphonePanel)
 			}
 		}
 
 	}
+	d.layout = &sv
 	s.render(w, "softphone.html", d)
 }
 
@@ -191,6 +200,8 @@ func (s *Server) adminPage(w http.ResponseWriter, r *http.Request, v viewer) {
 		s.handleErr(w, err)
 		return
 	}
+	sv := s.arrange(r, v, layoutAdmin)
+	d.layout = &sv
 	s.render(w, "admin.html", d)
 }
 
@@ -233,6 +244,8 @@ func (s *Server) matterPage(w http.ResponseWriter, r *http.Request, v viewer) {
 		return
 	}
 	d.Meetings = meetings
+	sv := s.arrange(r, v, layoutMatter)
+	d.layout = &sv
 	s.render(w, "matter.html", d)
 }
 
@@ -253,6 +266,8 @@ func (s *Server) clickToCallPage(w http.ResponseWriter, r *http.Request, v viewe
 			return
 		}
 	}
+	sv := s.arrange(r, v, layoutClickToCall)
+	d.layout = &sv
 	s.render(w, "clicktocall.html", d)
 }
 
@@ -341,6 +356,8 @@ func (s *Server) contactCallPage(w http.ResponseWriter, r *http.Request, v viewe
 		s.handleErr(w, err)
 		return
 	}
+	sv := s.arrange(r, v, layoutContactCall)
+	d.layout = &sv
 	s.render(w, "contactcall.html", d)
 }
 
