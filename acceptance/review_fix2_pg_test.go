@@ -26,7 +26,7 @@ func (k *kit) requireMeetingLinkInPhone(calendar, joinURL string) {
 	}
 }
 
-func TestReviewBookingLinkWithoutPhoneProviderRespectsWalls(t *testing.T) {
+func TestReviewBookingLinkWithoutPhoneProviderStaysVerified(t *testing.T) {
 	k, fake := installedWithProvider(t)
 	w := k.world()
 	k.ensureStaffMapping()
@@ -54,13 +54,6 @@ func TestReviewBookingLinkWithoutPhoneProviderRespectsWalls(t *testing.T) {
 	}
 	k.injectCoreFailure("/api/v1/calendar-events/"+calendar, false)
 	k.requireMeetingLinkInPhone(calendar, fake.JoinURL)
-	k.wallMatter(w.Matter)
-	for _, endpoint := range []string{"/calls", "/api/meetings"} {
-		response := k.want(k.do(coretest.Staff, "GET", endpoint, "", nil), http.StatusOK)
-		if strings.Contains(response.Body, fake.JoinURL) || strings.Contains(response.Body, calendar) {
-			t.Fatalf("hidden booking link exposed on %s: %s", endpoint, response.Body)
-		}
-	}
 }
 
 func TestReviewBookingNoticeDeletion(t *testing.T) {

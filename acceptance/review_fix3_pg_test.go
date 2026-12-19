@@ -111,45 +111,23 @@ func TestReviewMeetingCalendarFailureKeepsWork(t *testing.T) {
 	calendar, meeting := k.bookedMeeting(w.Matter)
 	artifact := k.pendingMeetingTranscript(meeting)
 	path := "/api/v1/calendar-events/" + calendar
-	for _, failure := range []string{"outage", "walled_event"} {
-		t.Run(failure, func(t *testing.T) {
-			if failure == "outage" {
-				k.injectCoreFailure(path, true)
-			} else {
-				// Calendar access differs from the meeting's independently visible matter.
-				other := k.openMatter("Sample v. Other Placeholder", w.Avery, w.County)
-				k.Admin.Must(http.StatusOK, "PATCH", path, map[string]any{"matter_id": other})
-				k.wallMatter(other)
-				k.Staff.Must(http.StatusNotFound, "GET", path, nil)
+	k.injectCoreFailure(path, true)
+	for _, endpoint := range []string{"/calls", "/api/meetings", "/matter"} {
+		response := k.want(k.do(coretest.Staff, "GET", endpoint, w.Matter, nil), http.StatusOK)
+		if !strings.Contains(response.Body, meeting) || !strings.Contains(response.Body, "transcript") || !strings.Contains(response.Body, "Calendar details are unavailable.") {
+			t.Fatalf("meeting work disappeared from %s: %s", endpoint, response.Body)
+		}
+		for _, hidden := range []string{calendar, fake.JoinURL, "Synthetic review booking", "synthetic transient transport failure"} {
+			if strings.Contains(response.Body, hidden) {
+				t.Fatalf("calendar detail %q exposed on %s", hidden, endpoint)
 			}
-			for _, endpoint := range []string{"/calls", "/api/meetings", "/matter"} {
-				response := k.want(k.do(coretest.Staff, "GET", endpoint, w.Matter, nil), http.StatusOK)
-				if !strings.Contains(response.Body, meeting) || !strings.Contains(response.Body, "transcript") || !strings.Contains(response.Body, "Calendar details are unavailable.") {
-					t.Fatalf("meeting work disappeared from %s: %s", endpoint, response.Body)
-				}
-				for _, hidden := range []string{calendar, fake.JoinURL, "Synthetic review booking", "synthetic transient transport failure"} {
-					if strings.Contains(response.Body, hidden) {
-						t.Fatalf("calendar detail %q exposed on %s", hidden, endpoint)
-					}
-				}
-				if endpoint == "/api/meetings" && !strings.Contains(response.Body, artifact) {
-					t.Fatal("pending transcript identity lost")
-				}
-			}
-			if failure == "outage" {
-				k.injectCoreFailure(path, false)
-				k.requireMeetingLinkInPhone(calendar, fake.JoinURL)
-			}
-		})
-	}
-	// A wall on the meeting's own matter must still hide the entire record.
-	k.wallMatter(w.Matter)
-	for _, endpoint := range []string{"/calls", "/api/meetings"} {
-		response := k.want(k.do(coretest.Staff, "GET", endpoint, "", nil), http.StatusOK)
-		if strings.Contains(response.Body, meeting) || strings.Contains(response.Body, artifact) {
-			t.Fatal("meeting's own wall was bypassed")
+		}
+		if endpoint == "/api/meetings" && !strings.Contains(response.Body, artifact) {
+			t.Fatal("pending transcript identity lost")
 		}
 	}
+	k.injectCoreFailure(path, false)
+	k.requireMeetingLinkInPhone(calendar, fake.JoinURL)
 }
 
 func TestReviewHandledMeetingLeavesQueue(t *testing.T) {

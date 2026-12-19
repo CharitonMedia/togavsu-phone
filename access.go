@@ -78,7 +78,7 @@ func containsQuery(s string) bool {
 	return false
 }
 
-// Only rows returned by the SQL page are checked against the core's walls.
+// Only rows returned by the SQL page are checked against the core.
 func (s *Server) visibleCalls(ctx context.Context, filter map[string]string) ([]callView, error) {
 	if mid := filter["matter_id"]; mid != "" {
 		if _, err := s.getMatter(ctx, tokenFrom(ctx), mid); err != nil {

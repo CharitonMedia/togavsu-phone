@@ -358,37 +358,23 @@ func TestEarlyArtifactsAndManualSecondLeg(t *testing.T) {
 	}
 }
 
-func TestViewerWallsCallsAccess(t *testing.T) {
+// Firm staff see every matter's calls. Only the calls page setting, which an
+// admin sets, can narrow the calls page.
+func TestStaffSeeCallsAndCallsPageSetting(t *testing.T) {
 	k, _ := installedWithProvider(t)
 	w := k.world()
-	k.pushPhoneEvent("call.completed", callCompleted("wall-call", averyNumber, map[string]any{"result": "missed"}))
-	id, _, _, _, _ := k.findCallByProviderID("wall-call")
-	start := time.Now().UTC().Add(time.Hour)
-	calendar := k.id(k.Admin.Must(http.StatusCreated, http.MethodPost, "/api/v1/calendar-events", map[string]any{"title": "Synthetic walled meeting", "kind": "client_meeting", "matter_id": w.Matter, "starts_at": start.Format(time.RFC3339), "ends_at": start.Add(time.Hour).Format(time.RFC3339)}))
+	k.pushPhoneEvent("call.completed", callCompleted("staff-call", averyNumber, map[string]any{"result": "missed"}))
+	id, _, _, _, _ := k.findCallByProviderID("staff-call")
 	staffContext := k.ctx(coretest.Staff, "")
 	matterContext := k.ctx(coretest.Staff, w.Matter)
-	k.Admin.Must(http.StatusOK, "PUT", "/api/v1/matters/"+w.Matter+"/wall", map[string]any{"matter_id": w.Matter, "user_ids": []string{k.Admin.ID, k.Attorney.ID}})
-	for _, path := range []string{"/api/calls", "/api/triage", "/calls", "/widget/triage"} {
-		r := k.want(k.doTok(k.Staff, staffContext, "GET", path, nil), http.StatusOK)
-		if strings.Contains(r.Body, "wall-call") || strings.Contains(r.Body, averyNumber) {
-			t.Fatalf("wall leak on %s", path)
-		}
+	r := k.want(k.doTok(k.Staff, staffContext, "GET", "/api/calls?matter_id="+w.Matter, nil), http.StatusOK)
+	if !strings.Contains(r.Body, id) {
+		t.Fatalf("staff can't see the matter's call: %s", r.Body)
 	}
-	k.want(k.doTok(k.Staff, staffContext, "GET", "/api/calls?matter_id="+w.Matter, nil), http.StatusNotFound)
-	k.want(k.doTok(k.Staff, staffContext, http.MethodPost, "/api/meetings/create-link", map[string]any{"calendar_event_id": calendar, "topic": "Synthetic walled meeting", "start": start.Format(time.RFC3339), "duration_minutes": 30, "host_provider_user_id": "prov-user-1"}), http.StatusNotFound)
-	if k.moduleCount(`SELECT count(*) FROM meetings WHERE calendar_event_id=$1`, calendar) != 0 {
-		t.Fatal("walled booking was patched")
-	}
-	k.want(k.doTok(k.Staff, matterContext, http.MethodGet, "/matter", nil), http.StatusNotFound)
+	k.want(k.doTok(k.Staff, matterContext, http.MethodGet, "/matter", nil), http.StatusOK)
 	// The core must also refuse minting an agent scope the staff owner lacks.
 	denied := k.Admin.Do(http.MethodPost, "/api/v1/api-tokens", map[string]any{"name": "Synthetic staff agent", "owner_user_id": k.Staff.ID, "scopes": []string{"modules:read"}})
 	k.want(denied, http.StatusForbidden)
-
-	for _, action := range []string{"dismiss", "handled", "assign", "reassociate", "retry", "intake"} {
-		k.want(k.doTok(k.Staff, staffContext, "POST", "/api/calls/"+id+"/"+action, map[string]any{"matter_id": w.Matter}), http.StatusNotFound)
-	}
-	k.want(k.doTok(k.Staff, staffContext, "POST", "/api/numbers/classify", map[string]any{"e164": averyNumber, "class": "spam"}), http.StatusNotFound)
-	k.Admin.Must(http.StatusOK, "PUT", "/api/v1/matters/"+w.Matter+"/wall", map[string]any{"matter_id": w.Matter, "user_ids": []string{}})
 	k.Admin.Must(http.StatusOK, "PUT", "/api/v1/modules/phone/settings", map[string]any{"calls_page_access": "attorney_only"})
 	for _, path := range []string{"/calls", "/api/calls", "/api/triage", "/widget/triage"} {
 		k.want(k.doTok(k.Staff, staffContext, "GET", path, nil), http.StatusForbidden)
@@ -464,8 +450,7 @@ func TestCoreRefusalStatusesPropagate(t *testing.T) {
 	if r.JSON["code"] != "scope_denied" {
 		t.Fatalf("core scope refusal was changed: %s", r.Body)
 	}
-	k.Admin.Must(http.StatusOK, "PUT", "/api/v1/matters/"+w.Matter+"/wall", map[string]any{"matter_id": w.Matter, "user_ids": []string{k.Admin.ID, k.Attorney.ID}})
-	k.want(k.do(coretest.Staff, "GET", "/api/calls?matter_id="+w.Matter, "", nil), http.StatusNotFound)
+	k.want(k.do(coretest.Staff, "GET", "/api/calls?matter_id="+w.Matter, "", nil), http.StatusOK)
 	if k.moduleCount(`SELECT count(*) FROM meetings`) != 0 {
 		t.Fatal("core refusal created a meeting")
 	}
