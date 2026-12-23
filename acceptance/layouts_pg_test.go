@@ -136,6 +136,9 @@ func TestPhoneScreensArrangedPerPerson(t *testing.T) {
 // Phone's layout agent endpoints work through an agent bearer's context token,
 // cover every setup and role-layout action against the composed core, change only
 // the caller's arrangement, enforce role authorization, and refuse undeclared pages.
+// The pinned core grants API tokens the modules:read scope only for admins and
+// attorneys, so agent calls act for those two; staff refusals are checked through
+// a staff frame context token.
 func TestPhoneLayoutAgentEndpoints(t *testing.T) {
 	k, _ := installedWithProvider(t)
 	w := k.world()
@@ -150,24 +153,25 @@ func TestPhoneLayoutAgentEndpoints(t *testing.T) {
 		return &coretest.User{Client: agent}, tok
 	}
 
-	staffBot, staffTok := agentContext(coretest.Staff)
+	attyBot, attyTok := agentContext(coretest.Attorney)
 	adminBot, adminTok := agentContext(coretest.Admin)
+	staffTok := k.ctx(coretest.Staff, "")
 
-	r := k.want(k.doTok(staffBot, staffTok, http.MethodGet, "/api/layouts/calls", nil), http.StatusOK)
+	r := k.want(k.doTok(attyBot, attyTok, http.MethodGet, "/api/layouts/calls", nil), http.StatusOK)
 	if !strings.Contains(r.Body, `"id":"health"`) {
 		t.Fatalf("arrangement read missing health panel: status %d", r.Code)
 	}
-	k.want(k.doTok(staffBot, staffTok, http.MethodPost, "/api/layouts/calls/panels/health/hide", map[string]any{}), http.StatusOK)
-	k.want(k.doTok(staffBot, staffTok, http.MethodPost, "/api/layouts/calls/panels/meetings/up", map[string]any{"past": "queue"}), http.StatusOK)
-	if body, _ := k.screen(coretest.Staff, "/calls", ""); drawnPanels(body) != "meetings queue pending meeting-link|" {
-		t.Fatalf("staff Calls after the agent calls: %q", drawnPanels(body))
+	k.want(k.doTok(attyBot, attyTok, http.MethodPost, "/api/layouts/calls/panels/health/hide", map[string]any{}), http.StatusOK)
+	k.want(k.doTok(attyBot, attyTok, http.MethodPost, "/api/layouts/calls/panels/meetings/up", map[string]any{"past": "queue"}), http.StatusOK)
+	if body, _ := k.screen(coretest.Attorney, "/calls", ""); drawnPanels(body) != "meetings queue pending meeting-link|" {
+		t.Fatalf("attorney Calls after the agent calls: %q", drawnPanels(body))
 	}
-	if body, _ := k.screen(coretest.Attorney, "/calls", ""); drawnPanels(body) != "queue meetings pending meeting-link health|" {
-		t.Fatalf("the attorney's Calls changed: %q", drawnPanels(body))
+	if body, _ := k.screen(coretest.Staff, "/calls", ""); drawnPanels(body) != "queue meetings pending meeting-link health|" {
+		t.Fatalf("the staff Calls changed: %q", drawnPanels(body))
 	}
 
 	// Save, rename, make default, overwrite, apply, reset to standard, restore default, and delete.
-	r = k.want(k.doTok(staffBot, staffTok, http.MethodPost, "/api/layouts/calls/setups", map[string]any{"name": "Meetings first"}), http.StatusOK)
+	r = k.want(k.doTok(attyBot, attyTok, http.MethodPost, "/api/layouts/calls/setups", map[string]any{"name": "Meetings first"}), http.StatusOK)
 	var saved struct {
 		Setups []struct {
 			ID   string `json:"id"`
@@ -180,44 +184,47 @@ func TestPhoneLayoutAgentEndpoints(t *testing.T) {
 	}
 	setupID := saved.Setups[0].ID
 
-	k.want(k.doTok(staffBot, staffTok, http.MethodPost, "/api/layouts/calls/setups/"+setupID+"/rename", map[string]any{"name": "Calls review"}), http.StatusOK)
-	k.want(k.doTok(staffBot, staffTok, http.MethodPost, "/api/layouts/calls/setups/"+setupID+"/default", map[string]any{}), http.StatusOK)
+	k.want(k.doTok(attyBot, attyTok, http.MethodPost, "/api/layouts/calls/setups/"+setupID+"/rename", map[string]any{"name": "Calls review"}), http.StatusOK)
+	k.want(k.doTok(attyBot, attyTok, http.MethodPost, "/api/layouts/calls/setups/"+setupID+"/default", map[string]any{}), http.StatusOK)
 
 	// Move pending to the side column and overwrite the saved default setup with it.
-	k.want(k.doTok(staffBot, staffTok, http.MethodPost, "/api/layouts/calls/panels/pending/side", map[string]any{}), http.StatusOK)
-	k.want(k.doTok(staffBot, staffTok, http.MethodPost, "/api/layouts/calls/setups/"+setupID+"/overwrite", map[string]any{}), http.StatusOK)
+	k.want(k.doTok(attyBot, attyTok, http.MethodPost, "/api/layouts/calls/panels/pending/side", map[string]any{}), http.StatusOK)
+	k.want(k.doTok(attyBot, attyTok, http.MethodPost, "/api/layouts/calls/setups/"+setupID+"/overwrite", map[string]any{}), http.StatusOK)
 
 	// Reset to standard, then apply the overwritten setup and verify its updated panels.
-	k.want(k.doTok(staffBot, staffTok, http.MethodPost, "/api/layouts/calls/reset", map[string]any{"setup_id": string(modulekit.LayoutStandard)}), http.StatusOK)
-	if body, _ := k.screen(coretest.Staff, "/calls", ""); drawnPanels(body) != "queue meetings pending meeting-link health|" {
-		t.Fatalf("staff Calls after standard reset: %q", drawnPanels(body))
+	k.want(k.doTok(attyBot, attyTok, http.MethodPost, "/api/layouts/calls/reset", map[string]any{"setup_id": string(modulekit.LayoutStandard)}), http.StatusOK)
+	if body, _ := k.screen(coretest.Attorney, "/calls", ""); drawnPanels(body) != "queue meetings pending meeting-link health|" {
+		t.Fatalf("attorney Calls after standard reset: %q", drawnPanels(body))
 	}
-	k.want(k.doTok(staffBot, staffTok, http.MethodPost, "/api/layouts/calls/setups/"+setupID+"/apply", map[string]any{}), http.StatusOK)
-	if body, _ := k.screen(coretest.Staff, "/calls", ""); drawnPanels(body) != "meetings queue meeting-link|pending" {
-		t.Fatalf("staff Calls after apply of overwritten setup: %q", drawnPanels(body))
+	k.want(k.doTok(attyBot, attyTok, http.MethodPost, "/api/layouts/calls/setups/"+setupID+"/apply", map[string]any{}), http.StatusOK)
+	if body, _ := k.screen(coretest.Attorney, "/calls", ""); drawnPanels(body) != "meetings queue meeting-link|pending" {
+		t.Fatalf("attorney Calls after apply of overwritten setup: %q", drawnPanels(body))
 	}
 
 	// Drift away from the default setup, then reset with no setup_id to restore the default.
-	k.want(k.doTok(staffBot, staffTok, http.MethodPost, "/api/layouts/calls/panels/queue/hide", map[string]any{}), http.StatusOK)
-	if body, _ := k.screen(coretest.Staff, "/calls", ""); drawnPanels(body) != "meetings meeting-link|pending" {
-		t.Fatalf("staff Calls before default restore: %q", drawnPanels(body))
+	k.want(k.doTok(attyBot, attyTok, http.MethodPost, "/api/layouts/calls/panels/queue/hide", map[string]any{}), http.StatusOK)
+	if body, _ := k.screen(coretest.Attorney, "/calls", ""); drawnPanels(body) != "meetings meeting-link|pending" {
+		t.Fatalf("attorney Calls before default restore: %q", drawnPanels(body))
 	}
-	k.want(k.doTok(staffBot, staffTok, http.MethodPost, "/api/layouts/calls/reset", map[string]any{}), http.StatusOK)
-	if body, _ := k.screen(coretest.Staff, "/calls", ""); drawnPanels(body) != "meetings queue meeting-link|pending" {
-		t.Fatalf("staff Calls after default restore: %q", drawnPanels(body))
+	k.want(k.doTok(attyBot, attyTok, http.MethodPost, "/api/layouts/calls/reset", map[string]any{}), http.StatusOK)
+	if body, _ := k.screen(coretest.Attorney, "/calls", ""); drawnPanels(body) != "meetings queue meeting-link|pending" {
+		t.Fatalf("attorney Calls after default restore: %q", drawnPanels(body))
 	}
 
 	// Deleting the default setup leaves no default, so an empty reset returns to standard.
-	k.want(k.doTok(staffBot, staffTok, http.MethodDelete, "/api/layouts/calls/setups/"+setupID, nil), http.StatusOK)
-	k.want(k.doTok(staffBot, staffTok, http.MethodPost, "/api/layouts/calls/reset", map[string]any{}), http.StatusOK)
-	if body, _ := k.screen(coretest.Staff, "/calls", ""); drawnPanels(body) != "queue meetings pending meeting-link health|" {
-		t.Fatalf("staff Calls after deleting default and resetting: %q", drawnPanels(body))
+	k.want(k.doTok(attyBot, attyTok, http.MethodDelete, "/api/layouts/calls/setups/"+setupID, nil), http.StatusOK)
+	k.want(k.doTok(attyBot, attyTok, http.MethodPost, "/api/layouts/calls/reset", map[string]any{}), http.StatusOK)
+	if body, _ := k.screen(coretest.Attorney, "/calls", ""); drawnPanels(body) != "queue meetings pending meeting-link health|" {
+		t.Fatalf("attorney Calls after deleting default and resetting: %q", drawnPanels(body))
 	}
 
-	// Role authorization through the composed core: staff cannot set a role layout or
-	// arrange the admin screen; an admin sets the attorney starting layout for matter.
-	k.want(k.doTok(staffBot, staffTok, http.MethodPost, "/api/layouts/calls/role-layout", map[string]any{"role": coretest.Attorney}), http.StatusForbidden)
-	k.want(k.doTok(staffBot, staffTok, http.MethodPost, "/api/layouts/admin/panels/staff/hide", map[string]any{}), http.StatusForbidden)
+	// Role authorization through the composed core: neither attorneys nor staff may set
+	// a role layout or arrange the admin screen; an admin sets the attorney starting
+	// layout for matter.
+	k.want(k.doTok(attyBot, attyTok, http.MethodPost, "/api/layouts/calls/role-layout", map[string]any{"role": coretest.Attorney}), http.StatusForbidden)
+	k.want(k.doTok(attyBot, attyTok, http.MethodPost, "/api/layouts/admin/panels/staff/hide", map[string]any{}), http.StatusForbidden)
+	k.want(k.doTok(k.As(coretest.Staff), staffTok, http.MethodPost, "/api/layouts/calls/role-layout", map[string]any{"role": coretest.Attorney}), http.StatusForbidden)
+	k.want(k.doTok(k.As(coretest.Staff), staffTok, http.MethodPost, "/api/layouts/admin/panels/staff/hide", map[string]any{}), http.StatusForbidden)
 	k.want(k.doTok(adminBot, adminTok, http.MethodPost, "/api/layouts/admin/panels/staff/hide", map[string]any{}), http.StatusOK)
 
 	k.want(k.doTok(adminBot, adminTok, http.MethodPost, "/api/layouts/matter/panels/calls/hide", map[string]any{}), http.StatusOK)
@@ -229,7 +236,7 @@ func TestPhoneLayoutAgentEndpoints(t *testing.T) {
 		t.Fatalf("staff matter screen changed by attorney role layout: %q", drawnPanels(body))
 	}
 
-	k.want(k.doTok(staffBot, staffTok, http.MethodGet, "/api/layouts/billing", nil), http.StatusNotFound)
+	k.want(k.doTok(attyBot, attyTok, http.MethodGet, "/api/layouts/billing", nil), http.StatusNotFound)
 }
 
 // A person who hid the Softphone panel still dials a click-to-call: the intent shows
