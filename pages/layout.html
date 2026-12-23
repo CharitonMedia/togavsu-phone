@@ -1,4 +1,4 @@
-{{define "head"}}<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{.Title}}</title><link rel="stylesheet" href="{{prefix}}/static/style.css"><script src="/static/htmx.min.js" defer></script><script src="{{prefix}}/static/phone.js" defer></script></head>
+{{define "head"}}<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{.Title}}</title><link rel="stylesheet" href="/ui/static/app.css"><link rel="stylesheet" href="{{prefix}}/static/style.css"><script src="/ui/static/thirdparty/htmx-2.0.11.min.js" defer></script><script src="{{prefix}}/static/phone.js" defer></script></head>
 <body data-context="{{.Viewer.Token}}" data-csrf="{{.Viewer.SessionCSRF}}"><main><h1>{{.Title}}</h1><p id="action-result" role="status"></p>
 {{if .Matter}}<p>{{.Matter.Number}} {{.Matter.Name}}</p>{{end}}{{if not .HasProvider}}<p class="notice">{{.NoProvider}}</p>{{end}}{{if .Message}}<p>{{.Message}}</p>{{end}}
 {{end}}
@@ -25,3 +25,6 @@
 <form method="post" hx-post="{{prefix}}/api/meetings/{{.ID}}/retry" action="{{prefix}}/api/meetings/{{.ID}}/retry" hx-target="#action-result">{{template "auth" $}}<button>Retry meeting artifacts</button></form></article>{{else}}<p>No meetings.</p>{{end}}{{end}}
 
 {{define "providerchoice"}}{{if .HasProvider}}<form method="get">{{template "auth" .}}<label>Phone provider <select name="provider" required>{{range .Providers}}<option>{{.}}</option>{{end}}</select></label><button>Choose provider</button></form>{{end}}{{end}}
+
+{{define "screen"}}{{with .Layout}}{{.Bar}}<div class="matter-grid{{if not .Side}} one{{end}}"><div class="matter-main">{{range .Main}}{{template "panel" .}}{{end}}</div>{{if .Side}}<div class="matter-side">{{range .Side}}{{template "panel" .}}{{end}}</div>{{end}}</div>{{.Hidden}}{{end}}{{end}}
+{{define "panel"}}<section class="card panel" id="panel-{{.ID}}" data-panel="{{.ID}}"><div class="panel-head"><h2>{{.Title}}</h2>{{.Buttons}}</div>{{.Body}}</section>{{end}}

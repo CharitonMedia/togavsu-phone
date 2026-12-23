@@ -91,5 +91,6 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /events", s.events)
 	m.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") })
 	m.HandleFunc("GET /static/{name}", s.static)
+	m.Handle("/layout/", s.layoutHandler())
 	return m
 }

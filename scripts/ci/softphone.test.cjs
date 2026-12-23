@@ -69,3 +69,46 @@ test('a click-to-call tab says whom it is dialing when the provider is ready',()
  assert.equal(f.status.textContent,'Dialing Avery Sample at (555) 555-0100.');
  assert.equal(f.sent.length,1);
 });
+
+// Builds the page script with forms and links the test supplies.
+function pageFixture({links=[],backs=[],contexts=[]}={}) {
+ const documentListeners = {};
+ const windowListeners = {};
+ const fetched = [];
+ const status = {textContent:''};
+ class HTMLFormElement { constructor(action){this.action=action;this.method='post';} }
+ const parent = {postMessage:()=>{}};
+ const document = {baseURI:'https://core.example.test/m/phone/matter',body:{dataset:{context:'old-token',csrf:''}},
+  querySelector:selector=>selector==='[data-softphone]'?null:status,
+  addEventListener:(event,fn)=>documentListeners[event]=fn,
+  querySelectorAll:selector=>selector==='[name=context]'?contexts:selector.startsWith('a[')?links:selector==='input[name=back]'?backs:[]};
+ const fetch = async (url,opts)=>{fetched.push(url);return {json:async()=>({ok:true})};};
+ vm.runInNewContext(script,{document,URL,URLSearchParams,FormData:class{},fetch,window:{parent,addEventListener:(event,fn)=>windowListeners[event]=fn},CustomEvent:class{},HTMLFormElement});
+ return {documentListeners,windowListeners,fetched,HTMLFormElement,parent};
+}
+test('layout forms submit as plain forms; other posts go through the JSON fallback',async()=>{
+ const f=pageFixture();
+ let prevented=false;
+ await f.documentListeners.submit({target:new f.HTMLFormElement('/m/phone/layout/panel'),preventDefault:()=>{prevented=true;}});
+ assert.equal(prevented,false);
+ assert.equal(f.fetched.length,0);
+ await f.documentListeners.submit({target:new f.HTMLFormElement('https://core.example.test/m/phone/layout/reset'),preventDefault:()=>{prevented=true;}});
+ assert.equal(prevented,false);
+ await f.documentListeners.submit({target:new f.HTMLFormElement('/m/phone/api/calls/c1/handled'),preventDefault:()=>{prevented=true;}});
+ assert.equal(prevented,true);
+ assert.deepEqual(f.fetched,['/m/phone/api/calls/c1/handled']);
+});
+test('a refreshed context token reaches the layout links, return addresses and fields',()=>{
+ const attrs={href:'/m/phone/matter?context=old-token&edit=1'};
+ const link={getAttribute:k=>attrs[k],setAttribute:(k,v)=>{attrs[k]=v;}};
+ const plain={href:'/m/phone/help'};
+ const other={getAttribute:k=>plain[k],setAttribute:(k,v)=>{plain[k]=v;}};
+ const back={value:'/m/phone/matter?context=old-token&calls_cursor=c2'};
+ const field={value:'old-token'};
+ const f=pageFixture({links:[link,other],backs:[back],contexts:[field]});
+ f.windowListeners.message({source:f.parent,origin:'https://core.example.test',data:{type:'togavsu:context.token',token:'new-token'}});
+ assert.equal(attrs.href,'/m/phone/matter?context=new-token&edit=1');
+ assert.equal(plain.href,'/m/phone/help');
+ assert.equal(back.value,'/m/phone/matter?context=new-token&calls_cursor=c2');
+ assert.equal(field.value,'new-token');
+});

@@ -17,6 +17,10 @@ type route struct {
 	Query []apiParam
 	// Body is the JSON request body schema, or nil when the operation reads none.
 	Body map[string]any
+	// BodyOptional marks a body the caller may leave out.
+	BodyOptional bool
+	// Idempotent lists the Idempotency-Key header the operation passes to the core.
+	Idempotent bool
 	// Status is the success status code; zero means 200.
 	Status int
 	// Doc marks the routes that serve the OpenAPI document itself.
@@ -71,8 +75,12 @@ func (s *Server) routes() []route {
 		{Method: "POST", Path: "/api/staff-mappings", OperationID: "saveStaffMapping", Summary: "Map a firm user to a provider user (admin)", Admin: true, Status: http.StatusCreated, Body: staffMappingBody, h: s.apiStaffMapping},
 		{Method: "GET", Path: "/api/staff-mappings", OperationID: "listStaffMappings", Summary: "List staff mappings (admin)", Admin: true, h: s.apiListStaffMappings},
 	}
+	rs = append(rs, s.layoutRoutes()...)
 	for i := range rs {
 		rs[i].handler = s.guard(rs[i].Admin, rs[i].h)
+		if strings.HasPrefix(rs[i].Path, layoutAPIPrefix) {
+			rs[i].handler = s.layoutReady(rs[i].handler)
+		}
 	}
 	rs = append(rs,
 		route{Method: "GET", Path: "/api/openapi.json", OperationID: "getOpenapi", Summary: "Read this API description", Doc: true, handler: s.openapi},

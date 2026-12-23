@@ -23,9 +23,13 @@
       try { consume(JSON.parse(e.detail.xhr.responseText)); } catch { show('The action returned an unreadable response.'); }
     }
   });
+  // The setup bar's and Customize buttons' forms post to the layout handler, which sends
+  // the frame back to the screen; they submit as plain forms, never as JSON calls.
+  const layoutPath = '/m/phone/layout/';
+  const isLayoutForm = form => new URL(form.action, document.baseURI).pathname.startsWith(layoutPath);
   document.addEventListener('submit', async e => {
     const form = e.target;
-    if (window.htmx || !(form instanceof HTMLFormElement) || form.method.toLowerCase() === 'get') return;
+    if (window.htmx || !(form instanceof HTMLFormElement) || form.method.toLowerCase() === 'get' || isLayoutForm(form)) return;
     e.preventDefault();
     try {
       const response = await fetch(form.action, {method: 'POST', headers: headers(), body: new URLSearchParams(new FormData(form))});
@@ -41,7 +45,7 @@
       const response = await fetch('/m/phone/api/matters/picker?' + params, {headers: headers()});
       const result = await response.json();
       if (!response.ok) { show(result.message || 'Unable to load matters.'); return; }
-      for (const matter of result.data) select.add(new Option(matter.number + ' — ' + matter.name, matter.id));
+      for (const matter of result.data) select.add(new Option(matter.number + ' · ' + matter.name, matter.id));
       select.dataset.loaded = 'true';
     } catch { show('Unable to load matters. Try again.'); }
   });
@@ -73,8 +77,19 @@
     }
     if (e.source !== window.parent || e.origin !== coreOrigin) return;
     if (e.data?.type === 'togavsu:context.token') {
-      body.dataset.context = e.data.token;
-      document.querySelectorAll('[name=context]').forEach(input => { input.value = e.data.token; });
+      const token = e.data.token;
+      body.dataset.context = token;
+      document.querySelectorAll('[name=context]').forEach(input => { input.value = token; });
+      // Links (Customize, Done, next pages) and the layout forms' return addresses carry
+      // the token in the address; give them the fresh one too.
+      const fresh = addr => {
+        const u = new URL(addr, document.baseURI);
+        if (!u.searchParams.has('context')) return addr;
+        u.searchParams.set('context', token);
+        return u.pathname + u.search + u.hash;
+      };
+      document.querySelectorAll('a[href*="context="]').forEach(a => { a.setAttribute('href', fresh(a.getAttribute('href'))); });
+      document.querySelectorAll('input[name=back]').forEach(input => { input.value = fresh(input.value); });
     }
   });
 })();
