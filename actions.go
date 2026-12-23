@@ -273,10 +273,33 @@ func (s *Server) apiMatterPicker(w http.ResponseWriter, r *http.Request, v viewe
 		}
 	}
 	if r.Header.Get("HX-Request") == "true" {
-		s.render(w, "picker.html", pageData{Viewer: v, Extra: matters})
+		selected := pickerSelection(matters, contact, r.URL.Query().Get("matter_id"), v.MatterID)
+		s.render(w, "picker.html", pageData{Viewer: v, Extra: matters, SelectedMatter: selected})
 		return
 	}
 	writeJSON(w, http.StatusOK, pagedResult(r.Context(), matters))
+}
+
+// pickerSelection keeps the originating matter when it is among the returned choices,
+// picks a contact's sole open matter when no originating matter was given, and
+// otherwise leaves the picker unset so the person makes an explicit choice.
+func pickerSelection(matters []matterBrief, contact, queryMatter, viewerMatter string) string {
+	origin := queryMatter
+	if origin == "" {
+		origin = viewerMatter
+	}
+	if origin != "" {
+		for _, m := range matters {
+			if m.ID == origin {
+				return origin
+			}
+		}
+		return ""
+	}
+	if contact != "" && len(matters) == one {
+		return matters[zero].ID
+	}
+	return ""
 }
 func (s *Server) apiHealth(w http.ResponseWriter, r *http.Request, v viewer) {
 	out, err := s.health(r.Context())

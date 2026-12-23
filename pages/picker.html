@@ -1,1 +1,1 @@
-<label>Matter <select name="matter_id" required>{{range .Extra}}<option value="{{.ID}}">{{.Number}} · {{.Name}}</option>{{else}}<option value="">No single matter available; select a matter from the core.</option>{{end}}</select></label>
+<label>Matter <select name="matter_id" required>{{if .Extra}}<option value="">Choose a matter</option>{{range .Extra}}<option value="{{.ID}}"{{if eq .ID $.SelectedMatter}} selected{{end}}>{{.Number}} · {{.Name}}</option>{{end}}{{else}}<option value="">No single matter available; select a matter from the core.</option>{{end}}</select></label>

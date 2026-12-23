@@ -289,6 +289,7 @@ type pageData struct {
 	MeetingProviders []string
 	Dial             *dialTarget
 	ContactCall      *contactCall
+	SelectedMatter   string
 	// Layout is the screen's panels in the viewer's order; render fills it from layout.
 	Layout *screenLayout
 	layout *screenView
