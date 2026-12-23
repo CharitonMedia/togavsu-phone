@@ -314,7 +314,7 @@ func (s *Server) apiListStaffMappings(w http.ResponseWriter, r *http.Request, v 
 }
 
 // Calls page policy covers the queue and its actions. A matter-scoped route
-// remains available to staff and applies the core's matter wall checks instead.
+// remains available to staff and applies the core's matter access checks instead.
 func callsRoute(r *http.Request) bool {
 	p := strings.TrimPrefix(r.URL.Path, Prefix)
 	if strings.HasPrefix(p, "/api/calls") {

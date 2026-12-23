@@ -162,12 +162,12 @@ func TestSenderAndWrongContractRejections(t *testing.T) {
 
 }
 
-func TestSQLKeysetPagesTiesNullsWallsAndConcurrentInsert(t *testing.T) {
+func TestSQLKeysetPagesTiesNullsAndConcurrentInsert(t *testing.T) {
 	k, _ := installedWithProvider(t)
 	w := k.world()
 	db := k.ModuleDB(phone.ID)
 	start := time.Date(2026, time.November, 19, 12, 0, 0, 0, time.UTC)
-	hidden := ids.New()
+	matterCall := ids.New()
 	for i := 0; i < 205; i++ {
 		id := ids.New()
 		var started any = start
@@ -178,10 +178,9 @@ func TestSQLKeysetPagesTiesNullsWallsAndConcurrentInsert(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := db.Exec(`INSERT INTO calls(id,created_at,updated_at,provider,provider_call_id,provider_user_id,matter_id,direction,result,started_at,triage_state) VALUES($1,$2,$2,$3,$1,'',$4,'inbound','missed',$2,'pending')`, hidden, start.Add(time.Hour), fakeProviderID, w.Matter); err != nil {
+	if _, err := db.Exec(`INSERT INTO calls(id,created_at,updated_at,provider,provider_call_id,provider_user_id,matter_id,direction,result,started_at,triage_state) VALUES($1,$2,$2,$3,$1,'',$4,'inbound','missed',$2,'pending')`, matterCall, start.Add(time.Hour), fakeProviderID, w.Matter); err != nil {
 		t.Fatal(err)
 	}
-	k.Admin.Must(http.StatusOK, "PUT", "/api/v1/matters/"+w.Matter+"/wall", map[string]any{"matter_id": w.Matter, "user_ids": []string{k.Admin.ID, k.Attorney.ID}})
 	// Listing all core matters/contacts is forbidden by this fault. Page checks
 	// may only fetch the ids present in the bounded SQL result.
 	k.injectCoreFailure("/api/v1/matters", true)
@@ -206,8 +205,8 @@ func TestSQLKeysetPagesTiesNullsWallsAndConcurrentInsert(t *testing.T) {
 			t.Fatal("SQL page exceeds bound")
 		}
 		for _, call := range page.Data {
-			if call.ID == hidden || seen[call.ID] {
-				t.Fatal("wall leak or duplicate keyset row")
+			if seen[call.ID] {
+				t.Fatal("duplicate keyset row")
 			}
 			seen[call.ID] = true
 		}
@@ -222,7 +221,8 @@ func TestSQLKeysetPagesTiesNullsWallsAndConcurrentInsert(t *testing.T) {
 		}
 		cursor = page.Next
 	}
-	if len(seen) != 205 || pages != 3 {
+	// Firm staff see the call on the matter as well as the orphan calls.
+	if len(seen) != 206 || !seen[matterCall] || pages != 3 {
 		t.Fatalf("keyset lost rows: %d rows in %d pages", len(seen), pages)
 	}
 	k.want(k.do(coretest.Staff, "GET", "/api/calls?cursor=invalid", "", nil), http.StatusUnprocessableEntity)

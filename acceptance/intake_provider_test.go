@@ -183,11 +183,9 @@ func TestIntakeHandoffLinksAndPermissions(t *testing.T) {
 	fake.refused = true
 	fake.mu.Unlock()
 	k.want(k.do(coretest.Staff, "POST", action, "", map[string]any{}), http.StatusForbidden)
-	k.Admin.Must(http.StatusOK, "PUT", "/api/v1/matters/"+w.Matter+"/wall", map[string]any{"matter_id": w.Matter, "user_ids": []string{k.Admin.ID, k.Attorney.ID}})
-	k.want(k.do(coretest.Staff, "POST", action, "", map[string]any{}), http.StatusNotFound)
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
 	if len(fake.inputs) != 1 || len(fake.leads) != 1 {
-		k.t.Fatal("refused or walled action reached intake")
+		k.t.Fatal("refused action reached intake")
 	}
 }

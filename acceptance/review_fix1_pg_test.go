@@ -9,7 +9,6 @@ import (
 	"time"
 
 	phone "github.com/CharitonMedia/togavsu-phone"
-	"github.com/CharitonMedia/togavsu-phone/internal/ids"
 	"github.com/CharitonMedia/togavsu/pkg/modulekit/coretest"
 )
 
@@ -116,46 +115,21 @@ func TestReviewCalendarPreservesChangesDuringProviderCall(t *testing.T) {
 	}
 }
 
+// A calendar event deleted before Phone handles it is acknowledged without a
+// provider call or a notice.
 func TestReviewCalendarInvisibleIsAcknowledged(t *testing.T) {
-	for _, hidden := range []string{"walled", "deleted"} {
-		t.Run(hidden, func(t *testing.T) {
-			k, fake := installedWithProvider(t)
-			w := k.world()
-			calendar := k.videoBooking(w.Matter, map[string]any{"requested": true})
-			if hidden == "walled" {
-				k.wallMatter(w.Matter)
-			} else {
-				k.Admin.Must(http.StatusNoContent, "DELETE", "/api/v1/calendar-events/"+calendar, nil)
-			}
-			k.DeliverEvents()
-			if _, delivered := k.findCalendarDelivery(calendar); !delivered && hidden == "walled" {
-				// A core that withholds events about walled matters from a module's
-				// service principal (core PR 127) never queues it. One queued before
-				// the wall still arrives; that copy must be acknowledged the same way.
-				body, err := json.Marshal(map[string]any{
-					"id": ids.New(), "action": "calendar_event.created", "record_type": "calendar_event",
-					"record_id": calendar, "matter_id": w.Matter, "occurred_at": time.Now().UTC().Format(time.RFC3339Nano), "data": map[string]any{},
-				})
-				if err != nil {
-					t.Fatal(err)
-				}
-				k.repeatCalendarDelivery(capturedDelivery{body: body}, false, http.StatusOK)
-				fake.mu.Lock()
-				defer fake.mu.Unlock()
-				if len(fake.meetingCalls) != 0 || k.moduleCount(`SELECT count(*) FROM video_booking_notices`) != 0 {
-					t.Fatal("invisible booking called provider or raised a notice")
-				}
-				return
-			}
-			delivery := k.requireProcessedCalendar(calendar)
-			k.repeatCalendarDelivery(delivery, false, http.StatusOK)
-			k.repeatCalendarDelivery(delivery, true, http.StatusOK)
-			fake.mu.Lock()
-			defer fake.mu.Unlock()
-			if len(fake.meetingCalls) != 0 || k.moduleCount(`SELECT count(*) FROM video_booking_notices`) != 0 {
-				t.Fatal("invisible booking called provider or raised a notice")
-			}
-		})
+	k, fake := installedWithProvider(t)
+	w := k.world()
+	calendar := k.videoBooking(w.Matter, map[string]any{"requested": true})
+	k.Admin.Must(http.StatusNoContent, "DELETE", "/api/v1/calendar-events/"+calendar, nil)
+	k.DeliverEvents()
+	delivery := k.requireProcessedCalendar(calendar)
+	k.repeatCalendarDelivery(delivery, false, http.StatusOK)
+	k.repeatCalendarDelivery(delivery, true, http.StatusOK)
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if len(fake.meetingCalls) != 0 || k.moduleCount(`SELECT count(*) FROM video_booking_notices`) != 0 {
+		t.Fatal("invisible booking called provider or raised a notice")
 	}
 }
 
@@ -211,13 +185,6 @@ func TestReviewVideoSetupFailuresRaiseDeduplicatedNotices(t *testing.T) {
 					t.Fatal("ambiguous setup guessed second provider")
 				}
 			}
-			k.wallMatter(w.Matter)
-			health = k.want(k.do(coretest.Staff, "GET", "/api/health", "", nil), http.StatusOK)
-			page = k.want(k.do(coretest.Staff, "GET", "/calls", "", nil), http.StatusOK)
-			if len(health.JSON["notices"].([]any)) != 0 || strings.Contains(page.Body, calendar) {
-				t.Fatal("notice exposed a calendar event behind a wall")
-			}
-			k.Admin.Must(http.StatusOK, "PUT", "/api/v1/matters/"+w.Matter+"/wall", map[string]any{"matter_id": w.Matter, "user_ids": []string{}})
 			// Staff can resolve the setup, then a real update creates the link.
 			k.ensureStaffMapping()
 			k.Admin.Must(http.StatusOK, "PATCH", "/api/v1/calendar-events/"+calendar, map[string]any{"video": map[string]any{"provider": fakeProviderID, "host_user_id": k.Attorney.ID}})

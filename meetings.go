@@ -104,8 +104,9 @@ func (s *Server) onMeetingEvent(ctx context.Context, action string, ev eventPayl
 	}
 	matter, contact := match.MatterID, match.ContactID
 	if match.TriageNote != "" {
-		// Keep stored links behind their core walls. A hidden calendar may carry
-		// forward only a link already held by Phone for this provider meeting.
+		// Keep stored links behind the core's access checks. A calendar the core
+		// can't return may carry forward only a link already held by Phone for
+		// this provider meeting.
 		if _, err = s.c.DB.ExecContext(ctx, `UPDATE meetings SET matter_id=COALESCE(matter_id,$4),triage_state=$2,triage_note=$3,matter_needs_confirmation=true WHERE id=$1 AND triage_state<>$5`, id, triagePending, match.TriageNote, nullStr(matter), triageDismissed); err != nil {
 			return eventOutcome{}, err
 		}
