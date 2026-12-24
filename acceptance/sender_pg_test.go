@@ -98,10 +98,7 @@ func TestQueuedProviderSpoofRefusedAfterUnlink(t *testing.T) {
 			// Queue through B's actual service token while both links are live.
 			// A temporary receiver failure keeps this real delivery retryable.
 			k.deferredEvents.Store(id, true)
-			k.ModuleClient("phone-fake-second").Must(http.StatusNoContent, http.MethodPost, "/api/v1/modules/contracts/"+contract+"/events", map[string]any{
-				"id": id, "contract": contract, "consumer_id": phone.ID,
-				"occurred_at": time.Now().UTC().Format(time.RFC3339Nano), "action": contract + "." + action, "payload": payload,
-			})
+			k.ModuleClient("phone-fake-second").Must(http.StatusNoContent, http.MethodPost, "/api/v1/modules/contracts/"+contract+"/events", contractEvent(id, contract, action, payload))
 			k.DeliverEvents()
 			original := k.verifiedDelivery(id, "phone-fake-second")
 			value, ok := k.eventReplies.LoadAndDelete(id)
@@ -163,7 +160,7 @@ func TestDeliveryRequiresValidSenderBinding(t *testing.T) {
 			data := callCompleted("sender-binding", averyNumber, nil)
 			envelope := map[string]any{"id": ids.New(), "record_type": "contract", "record_id": phoneContract, "action": phoneContract + ".call.completed", "module": fakeProviderID, "data": data}
 			if targeted {
-				envelope = map[string]any{"id": ids.New(), "contract": phoneContract, "consumer_id": phone.ID, "action": phoneContract + ".call.completed", "payload": data}
+				envelope = contractEvent(ids.New(), phoneContract, "call.completed", data)
 			}
 			body, err := json.Marshal(envelope)
 			if err != nil {

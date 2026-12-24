@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/CharitonMedia/togavsu-phone/internal/ids"
 )
@@ -687,8 +689,10 @@ func (s *Server) clickToCall(ctx context.Context, v viewer, toE164, contactID, m
 	}
 	// Embeddable providers receive a dial command in the browser bridge. Only a
 	// provider without an embed is offered the optional server call operation.
+	// Each operation has its own request id: a provider keeps one answer per id,
+	// so the intent's id is kept for place_call, where a retry is the same call.
 	var soft softphoneDescriptor
-	err = s.contractCall(ctx, contractPhone, "softphone", id, map[string]any{}, &soft)
+	err = s.callContract(ctx, contractPhone, "softphone", map[string]any{}, &soft)
 	if err == nil && soft.EmbedURL != "" {
 		// The softphone tab dials it: the frame bridge opens that tab with the intent.
 		return map[string]any{"id": id, "to_e164": toE164, "matter_id": matterID, "accepted": false,
@@ -710,10 +714,34 @@ func (s *Server) clickToCall(ctx context.Context, v viewer, toE164, contactID, m
 		return nil, zero, err
 	}
 	var result struct {
-		Accepted bool `json:"accepted"`
+		Accepted bool   `json:"accepted"`
+		OpenURL  string `json:"open_url"`
 	}
 	if err = s.contractCall(ctx, contractPhone, "place_call", id, map[string]any{"provider_user_id": provUser, "to_e164": toE164}, &result); err != nil {
 		return nil, zero, err
 	}
-	return map[string]any{"id": id, "to_e164": toE164, "matter_id": matterID, "accepted": result.Accepted}, http.StatusCreated, nil
+	out := map[string]any{"id": id, "to_e164": toE164, "matter_id": matterID, "accepted": result.Accepted}
+	// A provider that can't place the call itself sends an address the person
+	// opens to place it. The intent above stays, so the finished call pairs to it.
+	if result.OpenURL != "" {
+		if !callAddressAllowed(result.OpenURL) {
+			return nil, zero, unprocessable("The provider's call address isn't valid")
+		}
+		out["open_url"] = result.OpenURL
+	}
+	return out, http.StatusCreated, nil
+}
+
+// callAddressAllowed reports whether a provider's open_url may be shown as a link:
+// a bounded address with a host, no user name or password, that opens a web page
+// or the Zoom app.
+func callAddressAllowed(raw string) bool {
+	if utf8.RuneCountInString(raw) > maxCallAddressLength {
+		return false
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.User != nil || u.Host == "" {
+		return false
+	}
+	return u.Scheme == "https" || u.Scheme == "zoomphonecall"
 }

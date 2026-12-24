@@ -11,6 +11,7 @@ var (
 	maxEventBytes        = (two * two) << (ten + ten - two)
 	secondsPerHour       = (ten - two - two) * ten * (ten - two - two) * ten
 	httpClientErrorFloor = (two + two) * pageSize
+	maxCallAddressLength = two << ten
 )
 
 const (

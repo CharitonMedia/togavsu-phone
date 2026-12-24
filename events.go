@@ -78,7 +78,15 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"code": "validation_failed", "message": "the contract event is not addressed to Phone"})
 			return
 		}
-		ev.RecordType, ev.RecordID, ev.Data = "contract", contract.Contract, contract.Payload
+		// The broker's payload is the written contract event, whole. Its data is
+		// the event's fields; fields beside it are not read.
+		data, ok := writtenEventData(contract.Payload, contract.Contract, strings.TrimPrefix(ev.Action, contract.Contract+"."), ev.ID)
+		if !ok {
+			s.c.Log.Printf("phone: refused contract event %s (%s): payload is not the written contract event", ev.ID, contract.Contract)
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"code": "validation_failed", "message": "the contract event payload is not the written contract event"})
+			return
+		}
+		ev.RecordType, ev.RecordID, ev.Data = "contract", contract.Contract, data
 	}
 	out, err := s.handleEvent(r.Context(), ev)
 	if err != nil {
@@ -91,6 +99,29 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		status = http.StatusOK
 	}
 	writeJSON(w, status, out)
+}
+
+// writtenEventData returns the data object of a contract event written as
+// docs/contracts/README.md states it, when its contract, event and event id are
+// the ones the broker delivered it under.
+func writtenEventData(payload json.RawMessage, contract, event, id string) (json.RawMessage, bool) {
+	var written struct {
+		Contract string          `json:"contract"`
+		Event    string          `json:"event"`
+		EventID  string          `json:"event_id"`
+		Data     json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(payload, &written); err != nil {
+		return nil, false
+	}
+	if written.Contract != contract || written.Event != event || written.EventID != id {
+		return nil, false
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(written.Data, &fields); err != nil || fields == nil {
+		return nil, false
+	}
+	return written.Data, true
 }
 
 func (s *Server) handleEvent(ctx context.Context, ev eventPayload) (eventOutcome, error) {

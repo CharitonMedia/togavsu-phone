@@ -6,8 +6,23 @@
   const show = text => { if (status) status.textContent = text; };
   const headers = () => ({'X-Togavsu-Context-Token': body.dataset.context || '', 'X-CSRF-Token': body.dataset.csrf || ''});
   document.addEventListener('htmx:configRequest', e => Object.assign(e.detail.headers, headers()));
+  // The provider can't place this call itself: the person finishes it by opening the
+  // provider's app. It is a link they click, never opened from script, because this
+  // runs after a network call and the browser may block that as a popup. The link
+  // opens a new window; without one the frame's own rules block the address.
+  const offerCall = result => {
+    if (!status) return;
+    if (!/^(https|zoomphonecall):/i.test(result.open_url)) { show("The provider's call address isn't valid."); return; }
+    const link = document.createElement('a');
+    link.href = result.open_url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = 'Open your phone app to call ' + result.to_e164;
+    status.replaceChildren(link);
+  };
   const consume = result => {
     if (result.needs_matter_picker) { show('Choose a matter before dialing.'); return; }
+    if (result.open_url) { offerCall(result); return; }
     if (result.navigate) {
       const target = result.navigate;
       window.parent.postMessage({type: 'togavsu:navigate', page: '/modules/' + encodeURIComponent(target.module) + '/tabs/' + encodeURIComponent(target.tab), params: target.params}, coreOrigin);
