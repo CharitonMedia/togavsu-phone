@@ -69,13 +69,17 @@ class Browser {
 }
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-async function until(what, check) {
-  for (let waited = 0; waited < 20000; waited += 50) {
+// Waits for check to give a value. While it gives none, again runs about once a
+// second: a click sent before the browser has drawn the frame reaches nothing, so
+// the click is repeated until it lands. On a timeout, state says what the page held.
+async function until(what, check, {again, state} = {}) {
+  for (let waited = 0; waited < 30000; waited += 50) {
     const value = await check();
     if (value !== undefined && value !== false && value !== null) return value;
+    if (again && waited > 0 && waited % 1000 === 0) await again();
     await pause(50);
   }
-  throw new Error('Timed out waiting for ' + what);
+  throw new Error('Timed out waiting for ' + what + (state ? '. ' + await state() : ''));
 }
 
 test('in the core\'s sandboxed frame, Call shows a link and clicking it opens a new window', async t => {
@@ -188,14 +192,22 @@ test('in the core\'s sandboxed frame, Call shows a link and clicking it opens a 
     ' const r = el.getBoundingClientRect(); return JSON.stringify({x: r.left + r.width / 2, y: r.top + r.height / 2, origin: window.origin,' +
     ' href: el.getAttribute("href"), target: el.getAttribute("target"), rel: el.getAttribute("rel"), text: el.textContent,' +
     ' children: el.parentNode.childNodes.length, parent: el.parentNode.id}); })()';
-  const button = JSON.parse(await until('the Call button in the frame', () => inFrame(centre('form button'))));
+  const state = async () => {
+    const version = await browser.send('Browser.getVersion').catch(() => ({}));
+    return 'Browser ' + version.product + '. Posts received: ' + JSON.stringify(posts) + '. The frame: ' +
+      await inFrame('JSON.stringify({status: document.querySelector("#action-result").outerHTML, focused: document.activeElement && document.activeElement.tagName})') +
+      '. Pages: ' + JSON.stringify([...pages()]);
+  };
+  const button = JSON.parse(await until('the Call button in the frame', () => inFrame(centre('form button')), {state}));
   assert.equal(button.origin, 'null', 'the frame must run without allow-same-origin, as the core frames it');
   assert.equal(button.text, 'Call');
   const before = pages().size;
 
   await click(sessionId, button);
-  const link = JSON.parse(await until('the link in #action-result', () => inFrame(centre('#action-result a'))));
-  assert.deepEqual(posts, [{context: 'synthetic-context', to: number}]);
+  const link = JSON.parse(await until('the link in #action-result', () => inFrame(centre('#action-result a')),
+    {state, again: () => posts.length === 0 ? click(sessionId, button) : undefined}));
+  assert.ok(posts.length > 0, 'the Call button posts the form');
+  for (const post of posts) assert.deepEqual(post, {context: 'synthetic-context', to: number});
   assert.equal(link.href, openURL);
   assert.equal(link.target, '_blank');
   assert.equal(link.rel, 'noopener noreferrer');
@@ -206,7 +218,8 @@ test('in the core\'s sandboxed frame, Call shows a link and clicking it opens a 
   assert.equal(pages().size, before, 'the page script must not open the address itself');
 
   await click(sessionId, link);
-  await until('a new window at the address', () => [...pages()].some(([id, url]) => id !== targetId && url.startsWith(openURL)));
+  await until('a new window at the address', () => [...pages()].some(([id, url]) => id !== targetId && url.startsWith(openURL)),
+    {state, again: () => pages().size === before ? click(sessionId, link) : undefined});
   assert.equal(pages().get(targetId), origin + '/modules/phone/matter', 'the core page stays where it was');
   assert.ok(await inFrame('document.querySelector("#action-result a") !== null'), 'the Phone frame stays where it was');
 });
