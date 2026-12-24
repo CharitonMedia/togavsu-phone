@@ -46,11 +46,16 @@ func (k *kit) deliverContractEvent(contract, action string, payload map[string]a
 
 func (k *kit) deliverContractEventFrom(sender, contract, action string, payload map[string]any, status int) map[string]any {
 	k.t.Helper()
-	id := ids.New()
-	k.ModuleClient(sender).Must(http.StatusNoContent, http.MethodPost, "/api/v1/modules/contracts/"+contract+"/events", map[string]any{
-		"id": id, "contract": contract, "consumer_id": phone.ID,
-		"occurred_at": time.Now().UTC().Format(time.RFC3339Nano), "action": contract + "." + action, "payload": payload,
-	})
+	return k.deliverBrokerBody(sender, contractEvent(ids.New(), contract, action, payload), status)
+}
+
+// deliverBrokerBody pushes one broker body, as given, through the real broker
+// and returns Phone's answer to the delivery.
+func (k *kit) deliverBrokerBody(sender string, body map[string]any, status int) map[string]any {
+	k.t.Helper()
+	id, _ := body["id"].(string)
+	contract, _ := body["contract"].(string)
+	k.ModuleClient(sender).Must(http.StatusNoContent, http.MethodPost, "/api/v1/modules/contracts/"+contract+"/events", body)
 	k.DeliverEvents()
 	response, ok := k.eventReplies.Load(id)
 	if !ok {
@@ -288,9 +293,7 @@ func checkContractEventProviderAuthentication(t *testing.T, targeted bool) {
 			refuse(fakeProviderID, secondID, "verified sender")
 			if targeted {
 				for _, d := range deliveries {
-					k.ModuleClient(secondID).Must(http.StatusForbidden, http.MethodPost, "/api/v1/modules/contracts/"+contract+"/events", map[string]any{
-						"id": ids.New(), "contract": contract, "consumer_id": phone.ID, "occurred_at": time.Now().UTC().Format(time.RFC3339Nano), "action": contract + "." + d.action, "payload": d.payload,
-					})
+					k.ModuleClient(secondID).Must(http.StatusForbidden, http.MethodPost, "/api/v1/modules/contracts/"+contract+"/events", contractEvent(ids.New(), contract, d.action, d.payload))
 				}
 				if snapshot() != before {
 					t.Fatal("unlinked broker push changed Phone records or core files/notes")

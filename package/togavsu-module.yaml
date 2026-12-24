@@ -164,7 +164,9 @@ help:
         **Where it is:** sidebar **Calls**, the **Calls to triage** widget, the matter **Calls and meetings** tab, and the **Softphone** tab.
 
         - Inbound calls that don't match one contact and one open matter land in triage.
-        - Click to call, from a matter or a contact's phone row, writes an outbound intent and opens the **Softphone** tab, which dials once the provider's phone is ready. Reloading that tab does not dial again.
+        - **Call**, from a matter or a contact's phone row, writes an outbound intent. When the provider embeds a phone, it opens the **Softphone** tab, which dials once the provider's phone is ready; reloading that tab does not dial again. Otherwise it shows a link that opens the provider's app with the number, and you place the call there.
+        - Each staff member must be mapped to their provider user in **Phone admin** before calling through the provider's app. Pairing the finished call to the matter needs that mapping.
+        - Phone can't tell whether you placed the call after opening the provider's app. The call shows up when the provider reports it.
         - Recordings, transcripts and voicemails file onto the matched matter as core files.
 
         Each person can arrange the Calls, Softphone, Phone admin and matter screens with **Customize**: move, hide or show panels, and save setups.
@@ -200,7 +202,7 @@ help:
         GET contact-call reads one contact phone row by phone_id: the contact, the number and its label.
         Actions: POST click-to-call, numbers/classify, calls/{call_id}/assign, reassociate, dismiss, handled, retry and intake; meetings/create-link; meetings/{meeting_id}/assign, handled, dismiss and retry; backfill, staff-mappings and settings. All paths are under /m/phone/api/.
         POST calls/{call_id}/intake returns lead_id, phone_number and navigate (module, tab and params). The staff page passes navigate to the core frame bridge.
-        POST click-to-call returns navigate to the Softphone tab with the intent when the provider embeds a softphone; that tab dials it once. Without an embed, Phone asks the provider to place the call.
+        POST click-to-call returns navigate to the Softphone tab with the intent when the provider embeds a softphone; that tab dials it once. Without an embed, Phone asks the provider to place the call. A provider that can't place it itself answers with an address that opens its app: the answer then carries open_url (an https or zoomphonecall address) beside accepted, and the staff page shows it as a link to click. open_url is left out when the provider sent none.
         Screen layouts: GET layouts/{page} reads your arrangement of a Phone screen. POST layouts/{page}/panels/{panel}/{op} hides, shows or moves a panel (op is hide, show, up, down, side or main; send {"past": "<panel id>"} to move past a shown panel). POST layouts/{page}/setups saves a named setup ({"name", "default"}). POST layouts/{page}/setups/{setup_id}/apply, default, rename ({"name"}) and overwrite work on a saved setup, and DELETE layouts/{page}/setups/{setup_id} deletes one. POST layouts/{page}/reset opens a saved setup ({"setup_id"}) or the standard layout. POST layouts/{page}/role-layout ({"role"}) makes the current arrangement a role's starting layout; the core decides who may. The pages are calls, matter, admin, softphone, click-to-call and contact-call. Each call changes only your layout and answers the core's arrangement.
         Browser forms, HTMX posts and agents authenticate with core-issued context tokens.
 events: [calendar_event.created, calendar_event.updated, calendar_event.deleted]

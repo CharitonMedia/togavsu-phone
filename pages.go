@@ -148,7 +148,7 @@ func (s *Server) softphonePage(w http.ResponseWriter, r *http.Request, v viewer)
 			if providerChoiceRequired(err) {
 				d.Message = "Choose a phone provider."
 			} else if unsupported(err) {
-				d.Message = "This provider does not offer an embedded softphone. Use its phone application."
+				d.Message = "This provider's phone opens in its own app. Use Call on a matter or a contact."
 			} else {
 				s.handleErr(w, err)
 				return
@@ -180,8 +180,11 @@ func (s *Server) adminPage(w http.ResponseWriter, r *http.Request, v viewer) {
 			if providerChoiceRequired(err) {
 				d.Message = "Choose a phone provider."
 			} else {
-				s.handleErr(w, err)
-				return
+				// One provider's outage must not take the settings, numbers and
+				// backfill panels down with it.
+				s.c.Log.Printf("phone: admin staff_mapping: %v", err)
+				d.Message = "The provider's staff list couldn't be loaded. Try again later."
+				staff.Users = nil
 			}
 		}
 		d.Staff = staff.Users

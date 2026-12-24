@@ -51,6 +51,19 @@ type fakeProvider struct {
 	SoftphoneEmbed string
 	SoftphoneError string
 	PlaceCallError string
+	// OpenURL, when set, is the address place_call answers with beside
+	// accepted: false, as a provider that can't place the call itself does.
+	OpenURL string
+	// StaffError makes staff_mapping answer with that contract error code.
+	StaffError string
+	// RememberRequestIDs keeps one operation per request_id and refuses the id
+	// for any other operation, as phone-google's contract handler does.
+	RememberRequestIDs bool
+	// SoftphoneRequestIDs and PlaceCallRequestIDs are the request ids received.
+	SoftphoneRequestIDs []string
+	PlaceCallRequestIDs []string
+
+	requestOperations map[string]string
 
 	artifacts      map[string]artifactBody
 	fetches        int
@@ -237,9 +250,48 @@ func (f *fakeProvider) summary(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"text": string(art.Bytes)})
 }
 
-func (f *fakeProvider) softphone(w http.ResponseWriter, _ *http.Request) {
+// claim records the operation's request id. It reports false when the fake
+// remembers request ids and this one already belongs to another operation.
+// The caller holds f.mu.
+func (f *fakeProvider) claim(requestID, operation string) bool {
+	if f.requestOperations == nil {
+		f.requestOperations = map[string]string{}
+	}
+	saved, known := f.requestOperations[requestID]
+	if !known {
+		f.requestOperations[requestID] = operation
+		return true
+	}
+	return !f.RememberRequestIDs || saved == operation
+}
+
+func requestID(r *http.Request) (string, []byte, error) {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return "", nil, err
+	}
+	var env struct {
+		RequestID string `json:"request_id"`
+	}
+	if err := json.Unmarshal(body, &env); err != nil {
+		return "", nil, err
+	}
+	return env.RequestID, body, nil
+}
+
+func (f *fakeProvider) softphone(w http.ResponseWriter, r *http.Request) {
+	id, _, err := requestID(r)
+	if err != nil || id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "missing request_id"})
+		return
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.SoftphoneRequestIDs = append(f.SoftphoneRequestIDs, id)
+	if !f.claim(id, "softphone") {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "request_id belongs to another operation"})
+		return
+	}
 	if f.SoftphoneError != "" {
 		writeJSON(w, http.StatusConflict, map[string]any{"code": f.SoftphoneError})
 		return
@@ -255,12 +307,24 @@ func (f *fakeProvider) softphone(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (f *fakeProvider) placeCall(w http.ResponseWriter, r *http.Request) {
+	id, body, err := requestID(r)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	r.Body = io.NopCloser(strings.NewReader(string(body)))
 	var in map[string]any
 	if err := f.readJSON(r, &in); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
 	f.mu.Lock()
+	f.PlaceCallRequestIDs = append(f.PlaceCallRequestIDs, id)
+	if !f.claim(id, "place_call") {
+		f.mu.Unlock()
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "request_id belongs to another operation"})
+		return
+	}
 	if f.PlaceCallError != "" {
 		code := f.PlaceCallError
 		f.mu.Unlock()
@@ -268,13 +332,22 @@ func (f *fakeProvider) placeCall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f.PlaceCalls = append(f.PlaceCalls, in)
+	open := f.OpenURL
 	f.mu.Unlock()
+	if open != "" {
+		writeJSON(w, http.StatusOK, map[string]any{"accepted": false, "open_url": open})
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"accepted": true})
 }
 
 func (f *fakeProvider) staffMapping(w http.ResponseWriter, _ *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.StaffError != "" {
+		writeJSON(w, http.StatusConflict, map[string]any{"code": f.StaffError})
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"users": f.Staff})
 }
 
@@ -436,13 +509,22 @@ func (k *kit) pushMeetingsEvent(action string, payload map[string]any) {
 	k.pushContractEvent(meetingsContract, action, payload)
 }
 
+// contractEvent is the broker body a real provider pushes. Its payload is the
+// whole written contract event (docs/contracts/README.md), with the event's
+// fields under data, exactly as phone-zoom and phone-google send it. CORE-31
+// requires the broker action to be scoped under the contract name.
+func contractEvent(id, contract, action string, data any) map[string]any {
+	event := strings.TrimPrefix(action, contract+".")
+	at := time.Now().UTC().Format(time.RFC3339Nano)
+	return map[string]any{
+		"id": id, "contract": contract, "consumer_id": phone.ID, "occurred_at": at, "action": contract + "." + event,
+		"payload": map[string]any{"contract": contract, "event": event, "event_id": id, "occurred_at": at, "data": data},
+	}
+}
+
 func (k *kit) pushContractEvent(contract, action string, payload map[string]any) {
 	k.t.Helper()
-	// CORE-31 requires dotted actions to already be scoped under the contract name.
-	if !strings.HasPrefix(action, contract+".") && action != contract {
-		action = contract + "." + action
-	}
-	body := map[string]any{"id": ids.New(), "contract": contract, "consumer_id": phone.ID, "occurred_at": time.Now().UTC().Format(time.RFC3339Nano), "action": action, "payload": payload}
+	body := contractEvent(ids.New(), contract, action, payload)
 	r := k.ModuleClient(fakeProviderID).Do("POST", "/api/v1/modules/contracts/"+contract+"/events", body)
 	if r.Code != http.StatusNoContent && r.Code != http.StatusOK {
 		k.t.Fatalf("push %s %s: %d %s", contract, action, r.Code, r.Body)
@@ -504,7 +586,7 @@ func (k *kit) pushBackfillCalls(n int, number string) {
 			"duration_seconds": 30,
 			"result":           "missed",
 		})
-		body := map[string]any{"id": ids.New(), "contract": phoneContract, "consumer_id": phone.ID, "occurred_at": time.Now().UTC().Format(time.RFC3339Nano), "action": phoneContract + ".call.completed", "payload": payload}
+		body := contractEvent(ids.New(), phoneContract, "call.completed", payload)
 		var r coretest.Resp
 		for attempt := 0; attempt < 8; attempt++ {
 			r = client.Do("POST", "/api/v1/modules/contracts/"+phoneContract+"/events", body)
