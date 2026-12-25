@@ -136,8 +136,7 @@ func TestPhoneScreensArrangedPerPerson(t *testing.T) {
 // Phone's layout agent endpoints work through an agent bearer's context token,
 // cover every setup and role-layout action against the composed core, change only
 // the caller's arrangement, enforce role authorization, and refuse undeclared pages.
-// The pinned core grants API tokens the modules:read scope only for admins and
-// attorneys, so agent calls act for those two; staff refusals are checked through
+// Agent calls act for an admin and an attorney; staff refusals are checked through
 // a staff frame context token.
 func TestPhoneLayoutAgentEndpoints(t *testing.T) {
 	k, _ := installedWithProvider(t)

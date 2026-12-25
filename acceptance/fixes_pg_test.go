@@ -375,12 +375,30 @@ func TestStaffSeeCallsAndCallsPageSetting(t *testing.T) {
 		t.Fatalf("staff can't see the matter's call: %s", r.Body)
 	}
 	k.want(k.doTok(k.Staff, matterContext, http.MethodGet, "/matter", nil), http.StatusOK)
-	// The core must also refuse minting an agent scope the staff owner lacks.
-	denied := k.Admin.Do(http.MethodPost, "/api/v1/api-tokens", map[string]any{"name": "Synthetic staff agent", "owner_user_id": k.Staff.ID, "scopes": []string{"modules:read"}})
+	// The core gives a staff member's agent token the modules:read scope, as it
+	// does an attorney's. The agent reaches Phone as staff and sees the same call.
+	agent := k.AgentToken(coretest.Staff, "modules:read")
+	agentContext, _ := agent.Must(http.StatusCreated, "POST", "/api/v1/modules/"+phone.ID+"/context-tokens", map[string]any{}).JSON["token"].(string)
+	if agentContext == "" {
+		t.Fatal("staff agent context token missing")
+	}
+	staffBot := &coretest.User{Client: agent}
+	r = k.want(k.doTok(staffBot, agentContext, "GET", "/api/calls?matter_id="+w.Matter, nil), http.StatusOK)
+	if !strings.Contains(r.Body, id) {
+		t.Fatalf("staff agent can't see the matter's call: %s", r.Body)
+	}
+	// The core must still refuse minting an agent scope the staff owner lacks.
+	denied := k.Admin.Do(http.MethodPost, "/api/v1/api-tokens", map[string]any{"name": "Synthetic staff agent", "owner_user_id": k.Staff.ID, "scopes": []string{"modules:write"}})
 	k.want(denied, http.StatusForbidden)
 	k.Admin.Must(http.StatusOK, "PUT", "/api/v1/modules/phone/settings", map[string]any{"calls_page_access": "attorney_only"})
 	for _, path := range []string{"/calls", "/api/calls", "/api/triage", "/widget/triage"} {
 		k.want(k.doTok(k.Staff, staffContext, "GET", path, nil), http.StatusForbidden)
+	}
+	// The setting narrows the staff agent as it does the signed-in staff member.
+	for _, path := range []string{"/api/calls", "/api/triage"} {
+		if r := k.want(k.doTok(staffBot, agentContext, "GET", path, nil), http.StatusForbidden); !strings.Contains(r.Body, "Calls page is attorney only") {
+			t.Fatalf("staff agent refusal on %s is not the calls page setting: %s", path, r.Body)
+		}
 	}
 	k.want(k.doTok(k.Staff, staffContext, "POST", "/api/calls/"+id+"/dismiss", map[string]any{}), http.StatusForbidden)
 	k.want(k.do(coretest.Staff, "GET", "/matter", w.Matter, nil), http.StatusOK)
