@@ -23,12 +23,7 @@ go test -race -timeout 0 ./...
 go run github.com/CharitonMedia/togavsu/cmd/togavsu-module check -installable -strict package
 ```
 
-The core kit is pinned to module API update 2e
-(`4c215a32e12d41150129e967d1b5df89c9da2624`). The local 2i Fix pass 1 workspace
-enables calendar video booking and the approved intake.handoff.v1 contract,
-including linked staff navigation. The pin stays unchanged until the core revision
-including Fix pass 1 is published. Remaining runtime dependencies for call summaries
-and contact phone rows are listed in [package/pending.yaml](package/pending.yaml)
+Remaining runtime dependencies for call summaries and contact phone rows are listed in [package/pending.yaml](package/pending.yaml)
 and [docs/modules/CONTRIBUTOR-GAPS.md](docs/modules/CONTRIBUTOR-GAPS.md).
 Incoming deliveries require the kit-verified v2 sender binding alongside v1.
 Contract events use that identity and its current link; optional payload provider
