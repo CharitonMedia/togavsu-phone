@@ -4,7 +4,7 @@
 # go.mod pins current core main, which includes it.
 id: phone
 name: Phone and meetings
-version: "1.0.3"
+version: "1.0.4"
 author: Chariton Media
 homepage: https://github.com/CharitonMedia/togavsu-phone
 license: Same as Togavsu
