@@ -23,6 +23,12 @@ go test -race -timeout 0 ./...
 go run github.com/CharitonMedia/togavsu/cmd/togavsu-module check -installable -strict package
 ```
 
+## Image
+
+The Dockerfile builds on Ubuntu 26.04 with the official Go tarball, checksum pinned, and ships a
+`scratch` image: the module binary, the CA certificates, the time zone database, an empty `/tmp`
+and the notices for the certificate and time zone data. It runs as `65532:65532` and has no shell.
+
 Remaining runtime dependencies for call summaries and contact phone rows are listed in [package/pending.yaml](package/pending.yaml)
 and [docs/modules/CONTRIBUTOR-GAPS.md](docs/modules/CONTRIBUTOR-GAPS.md).
 Incoming deliveries require the kit-verified v2 sender binding alongside v1.
