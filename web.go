@@ -268,6 +268,7 @@ type pageData struct {
 	Title            string
 	Message          string
 	NoProvider       string
+	ProviderHelp     string
 	HasProvider      bool
 	Viewer           viewer
 	Matter           *matterBrief
@@ -348,4 +349,15 @@ func (s *Server) render(w http.ResponseWriter, name string, data pageData) {
 	}
 }
 
+// noProviderMessage is the line docs/SPEC.md 9.4 and MOD-PHN-01 mandate verbatim on every
+// Phone page while no phone provider is linked. The acceptance suite counts it once per
+// page, so its wording stays exact; providerSetupMessage follows it rather than changing it.
 const noProviderMessage = "No phone provider is linked. Install a provider module such as Zoom or Google Voice and Meet."
+
+// providerSetupMessage follows noProviderMessage when no provider is linked. The core gives
+// a module no way to tell an installed-but-unlinked provider from one that is not installed
+// at all (module tokens may not list installed modules or contract links, and an unlinked
+// contract answers the same either way), so the guidance covers both remedies and points at
+// the one screen that tells them apart: the admin's Modules tab. It must never repeat
+// noProviderMessage, or a page would show the mandated line twice.
+const providerSetupMessage = "A provider may already be installed and only need linking to Phone. An administrator installs or links provider modules under Modules."

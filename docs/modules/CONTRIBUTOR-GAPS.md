@@ -90,11 +90,15 @@ ready. Contact phone rows use the public `contact_phone_items` slot on the same 
 | --- | --- | --- |
 | `phone.calendar_location_link` | CORE-30 | Calendar PATCH needs an atomic location/video precondition so staff edits cannot be overwritten. Links remain in Phone's Calls and meetings views. See [conditional calendar writes](../CONTRIBUTOR-GAPS.md). |
 | `phone.call_summary` | CORE-31 | `phone.provider.v1` still supplies no call-summary reference or fetch operation. Meeting summaries use the binding meetings summary operation and work. |
+| `phone.provider_install_state` | CORE-31 | Phone's screens cannot tell an installed-but-unlinked provider from one never installed: a module token cannot list installed modules or contract links (the module list and link reads are admin-only, and a contract's providers list holds links only). Screens keep one honest guidance covering both remedies, GET /api/health reports the link state, and the admin's Modules tab stays the screen that tells the states apart. `TestF06InstalledUnlinkedProviderStillGuides` is the minimal fixture. |
 
 ## Proposed change
 
 Publish the remaining call-summary contract fields/operation. Add conditional calendar
 writes so Phone can put join links in locations without overwriting staff edits.
+Let a module's own token read the firm's installed provider modules and the state of
+its contract links (linked versus installed-but-unlinked), so setup screens can tell
+a provider that is installed from one that is not.
 Let a `contact_phone_items` entry replace the core's own `tel:` link on the contact
 Phone numbers card (for example a `replaces: tel` flag). Today the core always draws
 its tap-to-dial link, so each number shows two call controls beside Phone's Call.

@@ -33,11 +33,12 @@ func (s *Server) pageBase(r *http.Request, v viewer, title string) (pageData, er
 	}
 	has := len(providers) > zero
 	d := pageData{
-		Title:       title,
-		HasProvider: has,
-		Providers:   providers,
-		Viewer:      v,
-		NoProvider:  noProviderMessage,
+		Title:        title,
+		HasProvider:  has,
+		Providers:    providers,
+		Viewer:       v,
+		NoProvider:   noProviderMessage,
+		ProviderHelp: providerSetupMessage,
 	}
 	loc, _ := r.Context().Value(zoneKey{}).(*time.Location)
 	if loc != nil {

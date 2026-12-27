@@ -1,6 +1,6 @@
 {{define "head"}}<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{.Title}}</title><link rel="stylesheet" href="/ui/static/app.css"><link rel="stylesheet" href="{{prefix}}/static/style.css"><script src="/ui/static/thirdparty/htmx-2.0.11.min.js" defer></script><script src="{{prefix}}/static/phone.js" defer></script></head>
 <body data-context="{{.Viewer.Token}}" data-csrf="{{.Viewer.SessionCSRF}}"><main><h1>{{.Title}}</h1><p id="action-result" role="status"></p>
-{{if .Matter}}<p>{{.Matter.Number}} {{.Matter.Name}}</p>{{end}}{{if not .HasProvider}}<p class="notice">{{.NoProvider}}</p>{{end}}{{if .Message}}<p>{{.Message}}</p>{{end}}
+{{if .Matter}}<p>{{.Matter.Number}} {{.Matter.Name}}</p>{{end}}{{if not .HasProvider}}<p class="notice">{{.NoProvider}}</p>{{if .ProviderHelp}}<p class="notice">{{.ProviderHelp}}</p>{{end}}{{end}}{{if .Message}}<p>{{.Message}}</p>{{end}}
 {{end}}
 {{define "foot"}}{{if .Next}}<p><a href="{{.Next}}">Next calls</a></p>{{end}}{{if .NextMeetings}}<p><a href="{{.NextMeetings}}">Next meetings</a></p>{{end}}</main></body></html>{{end}}
 {{define "auth"}}<input type="hidden" name="csrf" value="{{.Viewer.SessionCSRF}}"><input type="hidden" name="context" value="{{.Viewer.Token}}">{{end}}

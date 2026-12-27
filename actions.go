@@ -330,7 +330,7 @@ func (s *Server) health(ctx context.Context) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := map[string]any{"providers": providers, "counts": counts, "notices": notices}
+	out := map[string]any{"providers": providers, "state": providerStateName(len(providers)), "counts": counts, "notices": notices}
 	if last.Valid {
 		loc, err := s.firmZone(ctx, tokenFrom(ctx))
 		if err != nil {
@@ -340,6 +340,20 @@ func (s *Server) health(ctx context.Context) (map[string]any, error) {
 	}
 	return out, nil
 }
+
+// providerStateName is the link-level provider state the health endpoint reports and the
+// screens key their guidance off: "no_provider" while no phone provider is linked, "linked"
+// once at least one is. It says nothing about whether a linked provider is healthy or
+// authorized; phone.provider.v1 has no liveness operation, so that is told per operation on
+// the screen that runs it (a core ping/health contract operation would be needed to probe a
+// provider up front).
+func providerStateName(linked int) string {
+	if linked == zero {
+		return "no_provider"
+	}
+	return "linked"
+}
+
 func (s *Server) matterPeople(ctx context.Context, id string) ([]map[string]string, error) {
 	var page struct {
 		Data []json.RawMessage `json:"data"`

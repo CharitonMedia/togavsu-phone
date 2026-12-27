@@ -5,3 +5,6 @@ pending:
   - runtime: phone.call_summary
     core: CORE-31
     reason: Provider-only call summaries need a published phone.provider.v1 summary reference and fetch operation; the binding contract currently defines neither.
+  - runtime: phone.provider_install_state
+    core: CORE-31
+    reason: Screens cannot tell an installed-but-unlinked provider from one never installed, because a module token cannot list installed modules or contract links; the guidance covers both remedies and health reports the link state until core exposes that read.
