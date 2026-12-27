@@ -48,7 +48,7 @@ func (s *Server) routes() []route {
 		{Method: "POST", Path: "/api/meetings/{meeting_id}/handled", OperationID: "markMeetingHandled", Summary: "Mark a meeting handled", h: s.apiMeetingAction("handled")},
 		{Method: "POST", Path: "/api/meetings/{meeting_id}/dismiss", OperationID: "dismissMeeting", Summary: "Dismiss a meeting from the queue", h: s.apiMeetingAction("dismiss")},
 		{Method: "POST", Path: "/api/meetings/{meeting_id}/retry", OperationID: "retryMeetingArtifacts", Summary: "Retry a meeting's pending recordings, transcripts and summaries", h: s.apiMeetingAction("retry")},
-		{Method: "GET", Path: "/api/health", OperationID: "getHealth", Summary: "Read linked providers, the last event, call counts and video booking notices", h: s.apiHealth},
+		{Method: "GET", Path: "/api/health", OperationID: "getHealth", Summary: "Read the provider state, linked providers, the last event, call counts and video booking notices", h: s.apiHealth},
 		{Method: "GET", Path: "/calls", Summary: "Calls page", Page: true, h: s.callsPage},
 		{Method: "GET", Path: "/softphone", Summary: "Softphone panel", Page: true, h: s.softphonePage},
 		{Method: "GET", Path: "/admin", Summary: "Phone admin", Page: true, Admin: true, h: s.adminPage},
