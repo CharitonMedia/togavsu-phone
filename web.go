@@ -296,6 +296,9 @@ type pageData struct {
 	layout *screenView
 }
 
+// Saved reports whether the setting key is saved as value.
+func (d pageData) Saved(key, value string) bool { return d.Settings[key] == value }
+
 // dialTarget is the call a click-to-call softphone tab is about to dial.
 type dialTarget struct {
 	E164    string

@@ -53,6 +53,20 @@ func (s *Server) pageBase(r *http.Request, v viewer, title string) (pageData, er
 	return d, nil
 }
 
+// loadSettings reads the saved settings, so each form opens on what is saved and sends
+// nothing the person didn't see.
+func (s *Server) loadSettings(ctx context.Context, d *pageData) error {
+	values, err := s.moduleSettings(ctx)
+	if err != nil {
+		return err
+	}
+	d.Settings = map[string]any{}
+	for k, v := range values {
+		d.Settings[k] = v
+	}
+	return nil
+}
+
 func (s *Server) decorateCalls(r *http.Request, v viewer, calls []callView) []callView {
 	loc, _ := r.Context().Value(zoneKey{}).(*time.Location)
 	if loc == nil {
@@ -78,6 +92,10 @@ func (s *Server) callsPage(w http.ResponseWriter, r *http.Request, v viewer) {
 		return
 	}
 	if d.HasProvider {
+		if err := s.loadSettings(r.Context(), &d); err != nil {
+			s.handleErr(w, err)
+			return
+		}
 		callRequest := pageRequest(r, "calls_cursor")
 		calls, err := s.visibleCalls(callRequest.Context(), nil)
 		if err != nil {
@@ -190,14 +208,9 @@ func (s *Server) adminPage(w http.ResponseWriter, r *http.Request, v viewer) {
 		}
 		d.Staff = staff.Users
 	}
-	values, err := s.moduleSettings(r.Context())
-	if err != nil {
+	if err := s.loadSettings(r.Context(), &d); err != nil {
 		s.handleErr(w, err)
 		return
-	}
-	d.Settings = map[string]any{}
-	for k, v := range values {
-		d.Settings[k] = v
 	}
 	d.Numbers, err = s.numbers(r.Context())
 	if err != nil {
@@ -230,6 +243,10 @@ func (s *Server) matterPage(w http.ResponseWriter, r *http.Request, v viewer) {
 		}
 		d.Matter = &m
 		if d.HasProvider {
+			if err := s.loadSettings(r.Context(), &d); err != nil {
+				s.handleErr(w, err)
+				return
+			}
 			callRequest := pageRequest(r, "calls_cursor")
 			calls, err := s.visibleCalls(callRequest.Context(), map[string]string{"matter_id": v.MatterID})
 			d.Next = nextPage(callRequest, v, "calls_cursor")
@@ -315,6 +332,10 @@ func (s *Server) widgetPage(w http.ResponseWriter, r *http.Request, v viewer) {
 		return
 	}
 	if d.HasProvider {
+		if err := s.loadSettings(r.Context(), &d); err != nil {
+			s.handleErr(w, err)
+			return
+		}
 		calls, err := s.triageCalls(r.Context())
 		if err != nil {
 			s.handleErr(w, err)
