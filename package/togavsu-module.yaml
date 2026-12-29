@@ -286,7 +286,7 @@ help:
         ### How an outgoing call gets onto the matter
         When you click **Call**, Phone notes the number, the matter, and you. When the provider reports a finished call to that number from your phone account, Phone pairs the two and puts the call on that matter.
 
-        The pairing works only if you're mapped to your provider account in **Phone admin**, and only for a set time after you click, 6 hours unless an admin changed it. If you dial by hand instead, the call still comes in, and it's matched by its number like any other.
+        The pairing works only if you're mapped to your provider account in **Phone admin**, and only if the call starts within a set time after you click, 6 hours unless an admin changed it. It doesn't matter how late the provider reports the call. If you dial by hand instead, the call still comes in, and it's matched by its number like any other.
 
         ### Why Phone won't place your call
         - **Choose a matter before dialing.** The person has more than one open matter. Pick one under **Matter** and click **Call** again.
@@ -384,9 +384,9 @@ help:
         To change that, go to **Calls access and defaults**, set **Auto-dismiss default** to No, check that **Who sees Calls** is what you want, and click **Save settings**. To dismiss one spam number, use **Number classes** on the same tab and set **Auto-dismiss future calls** to Yes for it.
 
         ### Change how long Phone waits to pair a call
-        **Intent pairing window (hours)** on the [Phone admin](/modules/phone/tabs/admin) tab is how long after someone clicks **Call** a finished call can still be put on the matter they picked. It starts at 6.
+        **Intent pairing window (hours)** on the [Phone admin](/modules/phone/tabs/admin) tab is how long after someone clicks **Call** the call can start and still go on the matter they picked. It starts at 6.
 
-        Make it longer if your provider reports calls late. A long window can pair a later call to the same number with an earlier click. It has to be more than zero, or you'll see "Intent window must be positive".
+        A call that the provider reports late still pairs, because only its start time counts, so there's no need to make this longer for that. A long window can pair a later call to the same number with an earlier click, and put it on the wrong matter. It has to be more than zero, or you'll see "Intent window must be positive".
 
         ### Bring in calls Togavsu missed
         On the [Phone admin](/modules/phone/tabs/admin) tab, go to **Backfill**. Type the start under **From (ISO time)** and the end under **To (ISO time)**, written like 2027-01-15T08:00:00-06:00, and click **Request backfill**. The provider then sends the calls from that time again.
