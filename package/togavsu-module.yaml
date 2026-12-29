@@ -156,40 +156,250 @@ help:
   pages:
     - id: overview
       title: Phone and meetings
-      keywords: [call, phone, meeting, triage, softphone, voicemail]
+      keywords: [call, calls, phone, phone calls, meeting, triage, softphone, voicemail, recording, transcript, missed call, call log, zoom, google voice, video meeting, call history, where are my calls]
       covers: [/modules/phone/tabs/calls, phone.triage]
       body: |
-        The provider-neutral home for calls and meetings. Install a provider module such as Zoom or Google Voice and Meet, then link it under Modules.
+        ### What Phone and meetings does
+        Phone and meetings puts calls and video meetings on the right matter. It takes them from a provider module, such as Zoom or Google Voice and Meet, and matches each one to a contact and a matter. Recordings, voicemails, and transcripts are then filed with that matter's files.
 
-        **Where it is:** sidebar **Calls**, the **Calls to triage** widget, the matter **Calls and meetings** tab, and the **Softphone** tab.
+        Calls it can't match wait on the **Calls** page for you to sort out. You can also start calls and make video meeting links from Togavsu.
 
-        - Inbound calls that don't match one contact and one open matter land in triage.
-        - **Call**, from a matter or a contact's phone row, writes an outbound intent. When the provider embeds a phone, it opens the **Softphone** tab, which dials once the provider's phone is ready; reloading that tab does not dial again. Otherwise it shows a link that opens the provider's app with the number, and you place the call there.
-        - Each staff member must be mapped to their provider user in **Phone admin** before calling through the provider's app. Pairing the finished call to the matter needs that mapping.
-        - Phone can't tell whether you placed the call after opening the provider's app. The call shows up when the provider reports it.
-        - Recordings, transcripts and voicemails file onto the matched matter as core files.
+        Phone does nothing until an admin installs a provider module and links the two.
 
-        Each person can arrange the Calls, Softphone, Phone admin and matter screens with **Customize**: move, hide or show panels, and save setups.
+        ### Where Phone and meetings shows up
+        - [Calls](/modules/phone/tabs/calls), under Communications in the sidebar: calls and meetings that need someone.
+        - **Calls to triage**, a widget for Home. Add it with Edit layout.
+        - **Calls and meetings**, a tab on each matter: that matter's calls, recordings, and meetings.
+        - **Click to call**, a button in the Phone and meetings panel on a matter.
+        - **Call**, beside each phone number on a contact.
+        - **Softphone** and **Phone admin**, under Activity in the sidebar.
 
-        Every action is also a JSON endpoint under `/m/phone/api/`, described at `/m/phone/api/openapi.json`.
+        Admins, attorneys, and staff use these screens. Phone admin is for admins only. Accountants and clients can't open any of them.
+
+        ### Find a past call or listen to a recording
+        Open the matter and click its **Calls and meetings** tab. It lists the calls and meetings on that matter. The recordings, voicemails, and transcripts are in the matter's files, with names that start with recording, voicemail, or transcript.
+
+        The **Calls** page isn't a full call log. It lists only the calls waiting for triage and the ones with files still on the way. A call that someone dismissed or marked handled without a matter isn't listed on any screen. For that one, look in your phone provider's own call history.
+
+        ### Why you can't open the Calls page
+        - **Calls page is attorney only** means an admin set the page to attorneys. Staff can still use the **Calls and meetings** tab on a matter. Ask an admin if you need the page.
+        - Accountants and clients get a "not found" page. Their roles don't include calls.
+        - **No phone provider is linked.** An admin has to install a provider module, or link one that's already installed, on [Administrative > Modules and marketplace](/admin?tab=modules).
+
+        ### Why a call isn't in Togavsu
+        - The call is too recent. It shows up once the provider reports it, after the call ends.
+        - It's already on its matter. Look on the matter's **Calls and meetings** tab, not the Calls page.
+        - Its number is set to auto-dismiss. An admin can check **Number classes** on the **Phone admin** tab.
+        - Someone dismissed it or marked it handled.
+        - The provider was down or not linked then. An admin can ask for older calls with **Backfill** on Phone admin.
+
+        ### Rearrange the Phone screens
+        You can move, hide, and show the panels on the Calls, Softphone, Phone admin, and matter call screens. Click **Customize**, and use Save as to keep an arrangement under a name. Only your own screen changes. If a panel described in Help is missing, click **Customize** and look for its **Show** button. The [Home help topic](/help/topics/home) explains Customize and saved setups.
 
     - id: triage
       title: Call triage
-      keywords: [triage, assign, dismiss, classify]
+      keywords: [triage, assign, dismiss, classify, unmatched call, wrong matter, move a call, missed call, voicemail, spam call, robocall, block number, unknown number, start intake, new client call, mark handled, call keeps disappearing, retry recording]
       covers: [/modules/phone/tabs/calls]
       body: |
-        Triage covers inbound calls that didn't connect cleanly to one contact and matter.
+        ### Which calls land in triage
+        Triage is the list of calls that need a person. It's on the [Calls](/modules/phone/tabs/calls) page and in the **Calls to triage** widget. A call lands there when:
 
-        - **Assign** links a matter and files pending recording and transcript artifacts.
-        - **Mark handled** clears a completed triage task.
-        - **Retry pending artifacts** retries downloads and checks Doc Tender fallback status when doc_tender:read is granted.
-        - **Dismiss** clears the call from the queue.
-        - **Start intake from this call** prefills the call number in linked Intake and opens the returned staff tab. If Intake is not linked, the action says so. Calls with no number cannot start intake.
-        - **Classify number** sets a number class; auto-dismiss applies to later calls from that number.
+        - Its number belongs to no contact, or to more than one.
+        - The contact has no open or on-hold matter, or has more than one. A closed matter doesn't count.
+        - It came in and nobody connected with it, such as a missed call or a voicemail. These wait in triage even when Togavsu knows the matter, so someone calls back.
 
-        Video bookings that need a provider choice or host mapping show a notice on Calls and in GET /api/health, once per calendar event. Fix the setup, then save the calendar event to try again.
-        Join links appear in the Calls meeting queue and GET /api/meetings. Phone preserves calendar locations; adding links there awaits core conditional calendar writes. Resolved setup notices are no longer checked. Unavailable calendar reads show a notice-state warning without failing Calls or health.
-        Meetings and artifacts with independent matter/contact access remain visible when calendar details cannot be checked; calendar details are hidden with a warning (calendar_warning in meeting JSON). Mark handled clears the current meeting task and retains its history; it does not confirm a carried-forward matter. Artifacts wait for staff assignment or a successful automatic match. Pending triage and unfiled artifacts remain in the queue, and later provider work reopens handled bookings that need matching. Deleting a calendar event removes its notices and detaches its retained meeting; triage and filing work stay visible. If deletion races provider creation, the meeting shows a warning with the provider meeting id for staff to review in the provider, since the provider contract has no cancellation operation. This independent warning (provider_review_note in meeting JSON) remains visible after automatic matching until staff Mark handled or Dismiss.
+        Both incoming and outgoing calls can land there. Calls from a number set to auto-dismiss don't.
+
+        ### Put a call on its matter
+        1. Open the [Calls](/modules/phone/tabs/calls) page and find the call.
+        2. Pick the matter under **Matter**. When Togavsu knows the caller, the list holds that person's open and on-hold matters. Otherwise it holds the firm's first 100 matters.
+        3. Click **Assign**.
+
+        The page says Saved, and the call stays on the screen until you reload. Its recordings, voicemail, and transcript are filed with the matter.
+
+        If the matter isn't in the list, open the caller's contact, add the phone number, and make sure that person is on the matter. Later calls from the number can then match by themselves.
+
+        ### Move a call to a different matter
+        Find the call on the matter's **Calls and meetings** tab, pick the right matter under **New matter**, and click **Re-link matter**. The call moves to the new matter.
+
+        Files already filed on the old matter stay there. Only recordings and transcripts that were still pending go to the new one. Open the old matter's files and move or delete those copies yourself, especially when the two matters belong to different clients.
+
+        ### Clear a call from triage without a matter
+        On the Calls page, use one of these:
+
+        - **Mark handled** when you've dealt with the call, such as a returned voicemail.
+        - **Dismiss** when it needs nothing, such as a wrong number.
+
+        Neither one deletes the call at your provider. There's no undo button on the screen, and a call with no matter won't be listed anywhere in Togavsu afterward. If it belongs to a client, assign it to the matter first.
+
+        ### Start a new client intake from a call
+        On the Calls page, click **Start intake from this call**. Togavsu starts a lead in the Intake module with the caller's number filled in and opens it for you.
+
+        - "The intake module isn't linked" means an admin has to link Intake to Phone on [Administrative > Modules and marketplace](/admin?tab=modules).
+        - "This call has no number to start intake from" means the caller's number was hidden. Start the lead in Intake and type what you know.
+
+        ### Mark a number as spam, a vendor, or the court
+        On a call in the Calls page, pick a class under **Number class** and click **Classify number**. The classes include spam, solicitation, vendor, court_clerk, opposing_counsel_general, and client_matter.
+
+        Be careful. While the firm's **Auto-dismiss default** is Yes, which is how it starts, classifying a number here dismisses every later call from it, whatever class you pick. That includes client_matter. Use this button for numbers you never want to see again.
+
+        To label a number and keep its calls coming, ask an admin to do it on the **Phone admin** tab with **Auto-dismiss future calls** set to No.
+
+        ### Calls from a client or a court stopped showing up
+        Someone may have classified the number, which can dismiss its later calls. An admin fixes it:
+
+        1. Open the [Phone admin](/modules/phone/tabs/admin) tab and look for the number under **Number classes**. "Auto-dismiss true" means its calls are dismissed.
+        2. Type the number under **Number**, pick its **Class**, and set **Auto-dismiss future calls** to No.
+        3. Click **Save number class**.
+
+        New calls from it reach triage again. Calls dismissed before the fix don't come back, so check your provider's call history for the ones you missed.
+
+        ### A recording, voicemail, or transcript is still pending
+        The Calls page lists these under **Pending transcripts and artifacts**. Recordings and transcripts often take a while, because the provider has to finish them first.
+
+        - If the call has no matter yet, assign it. Until then you'll see "Assign a matter before retrying artifacts".
+        - If it has a matter, click **Retry pending artifacts**.
+        - "Provider transcript unavailable" means the provider made no transcript. Doc Tender makes one from the recording once the recording is filed, if the firm uses it for that.
+
+        A recording that was deleted at the provider can't be fetched. The call itself stays on the matter.
+    - id: calling
+      title: Making calls
+      keywords: [call a client, dial, make a call, click to call, outbound call, softphone, call button, phone number, call from matter, won't dial, choose a matter before dialing, map your provider staff user, open your phone app, call back]
+      covers: [/modules/phone/tabs/softphone, /modules/phone/tabs/matter]
+      body: |
+        ### Call someone from a contact
+        1. Open the contact and click **Call** beside the phone number.
+        2. Check the name and number under **Who you are calling**.
+        3. Pick the **Matter** the call is about. If the person has only one open matter, you can leave it blank.
+        4. Click **Call**.
+        5. With Zoom or Google Voice, a link appears that says "Open your phone app to call" and the number. Click it, and place the call in that app.
+
+        Togavsu can't see whether you placed the call. It shows up on the matter when the provider reports it.
+
+        ### Call someone from a matter
+        1. Open the matter and click **Click to call** in the Phone and meetings panel.
+        2. Under **Numbers on this matter**, click the button for the person you want.
+        3. If a link that says "Open your phone app to call" appears, click it, and place the call there.
+
+        For a number that isn't listed, use **Dial a number** on the same screen: pick the **Provider**, type the **Number**, and click **Call**. The better fix is to add the number to the person's contact, so that later calls match by themselves.
+
+        ### How an outgoing call gets onto the matter
+        When you click **Call**, Phone notes the number, the matter, and you. When the provider reports a finished call to that number from your phone account, Phone pairs the two and puts the call on that matter.
+
+        The pairing works only if you're mapped to your provider account in **Phone admin**, and only if the call starts within a set time after you click, 6 hours unless an admin changed it. It doesn't matter how late the provider reports the call. If you dial by hand instead, the call still comes in, and it's matched by its number like any other.
+
+        ### Why Phone won't place your call
+        - **Choose a matter before dialing.** The person has more than one open matter. Pick one under **Matter** and click **Call** again.
+        - **Map your provider staff user before placing a call**: An admin has to connect you to your Zoom or Google account under **Staff mapping** on the **Phone admin** tab.
+        - **Choose a linked provider**: no provider is linked, or more than one is and Phone can't tell which is yours. An admin links one on [Administrative > Modules and marketplace](/admin?tab=modules), or maps you to one on the **Phone admin** tab.
+        - Nothing opens when you click the link. The Zoom app may not be installed on your computer, or for Google you may not be signed in to the account that has Voice.
+
+        ### What the Softphone tab is for
+        The [Softphone](/modules/phone/tabs/softphone) tab holds a phone you can talk on inside Togavsu, for providers that offer one. Zoom and Google Voice don't. With either of them the tab says "This provider's phone opens in its own app. Use Call on a matter or a contact."
+
+        With a provider that does offer one, **Call** opens this tab and dials for you. Reloading the tab doesn't dial again. "This call was already dialed or has expired" means you should start the call over from the matter or the contact.
+
+    - id: meetings
+      title: Video meetings
+      keywords: [video meeting, meeting link, zoom link, google meet, join meeting, create meeting, video call, meeting recording, meeting transcript, meeting summary, wrong matter, video booking, host, video link missing, assign meeting]
+      covers: [/modules/phone/tabs/calls, /modules/phone/tabs/matter]
+      body: |
+        ### Join a video meeting from Togavsu
+        Open the [Calls](/modules/phone/tabs/calls) page, or the matter's **Calls and meetings** tab, and find the meeting under meetings. Click **Join video meeting**. It opens in Zoom or Google Meet.
+
+        If the meeting has no join link, look at the invitation or at the provider's own app. A meeting that someone set up outside Togavsu appears here only after the provider reports it.
+
+        ### Make a video meeting link
+        Your calendar event has to exist first, because the link belongs to an event.
+
+        1. Open the event on the [calendar](/calendar). Its id is the last part of the page's web address.
+        2. On the [Calls](/modules/phone/tabs/calls) page, go to **Create video meeting link**.
+        3. Pick the **Provider** and paste the id under **Calendar event**.
+        4. Type a **Topic**, and a **Start** written like 2027-01-15T14:00:00-06:00.
+        5. Type the **Minutes**, pick the **Host provider user**, and click **Create video link**.
+
+        Reload the page and the meeting is listed with its join link. Phone doesn't write the link on the calendar event or send it to anyone, so copy it into your message to the client.
+
+        ### How a meeting finds its matter
+        Phone tries these in order:
+
+        1. The matter on the calendar event the meeting was made for.
+        2. The people in the meeting, by email address, when a contact with that address has exactly one open matter.
+        3. The host.
+
+        If none of them settles it, the meeting waits on the [Calls](/modules/phone/tabs/calls) page. Pick a matter and click **Assign meeting**. Its recording, transcript, and any summary are then filed on that matter. The summary is saved as a note titled Provider meeting summary.
+
+        ### Clear a meeting from the Calls page
+        **Mark handled** clears the meeting from the list and keeps its history. **Dismiss meeting** clears one that needs nothing. Neither cancels the meeting at Zoom or Google, so cancel it there if it isn't happening.
+
+        A meeting can come back to the list later if a recording or transcript arrives and still needs a matter. To try again for files that haven't come in, click **Retry meeting artifacts**.
+
+        ### A notice says the video link could not be added
+        An event that asks for a video link, such as an Intake booking, gets one from Phone. When that fails, the [Calls](/modules/phone/tabs/calls) page shows a notice with the event's title.
+
+        - "Choose a linked meetings provider on the calendar event" means the event names no provider, or one that isn't linked.
+        - "Map the video host to the selected meetings provider in Phone admin" means an admin has to add the host under **Staff mapping** on the **Phone admin** tab.
+
+        Fix the cause, then open the calendar event and save it again. Phone tries again on each save. The notice goes away once the link is made or the event is deleted.
+
+        ### A meeting for a deleted event is still live
+        Deleting a calendar event in Togavsu doesn't cancel the meeting at the provider. If the event was deleted while the meeting was still being made, the Calls page warns that the provider meeting may still be live and gives its id. Open Zoom or Google and cancel it there. Then click **Mark handled** or **Dismiss meeting** on the Calls page to clear the warning.
+
+        If a notice says calendar details are unavailable, the meeting and its files are still fine. Reload the page in a few minutes.
+
+    - id: setup
+      title: Phone admin and setup
+      keywords: [phone admin, set up phone, link provider, staff mapping, map user, number classes, auto-dismiss, attorney only, who sees calls, backfill, missing calls, old calls, pairing window, phone settings, choose provider, core user id]
+      covers: [/modules/phone/tabs/admin]
+      body: |
+        ### Set up Phone and meetings
+        This is for admins.
+
+        1. On [Administrative > Modules and marketplace](/admin?tab=modules), install Phone and meetings and a provider module, such as Zoom or Google Voice and Meet.
+        2. Set up the provider on its own setup tab.
+        3. Back on Modules and marketplace, find Module service contracts and click **Link** on each row that joins Phone and the provider. Calls and meetings have a row each.
+        4. Open the [Phone admin](/modules/phone/tabs/admin) tab. Under **Staff mapping**, connect each person to their provider account.
+        5. Place a test call and look for it on the [Calls](/modules/phone/tabs/calls) page.
+
+        ### Connect a staff member to their phone account
+        Each person needs this before they can use **Call**, and before their calls pair with a matter. On the [Phone admin](/modules/phone/tabs/admin) tab, under **Staff mapping**:
+
+        1. Type the person's **Core user ID**. To find it, open them on [Administrative > Users](/admin?tab=users_roles). It's the last part of the page's web address.
+        2. Type the **Provider**, which is the module's id: phone-zoom or phone-google.
+        3. Pick their account under **Provider user**.
+        4. Click **Save staff mapping**.
+
+        A person can have one mapping for each provider. If the list of accounts won't load, check the provider's own setup tab.
+
+        ### Choose who can open the Calls page
+        On the [Phone admin](/modules/phone/tabs/admin) tab, go to **Calls access and defaults**. Under **Who sees Calls**, pick **Staff and attorney** or **Attorney only**, then click **Save settings**. Admins can always open it.
+
+        Attorney only closes the Calls page and the **Calls to triage** widget to staff. They keep the **Calls and meetings** tab on each matter.
+
+        Before you save, set the other boxes too. This form always opens on its first choices, not on what's saved, and saving sends all of them. The line that starts with Current access shows what's saved now.
+
+        ### Stop calls from being dismissed when someone classifies a number
+        **Auto-dismiss default** on the [Phone admin](/modules/phone/tabs/admin) tab decides what **Classify number** does on the Calls page. It starts at Yes, so any number classified there has its later calls dismissed, clients included.
+
+        To change that, go to **Calls access and defaults**, set **Auto-dismiss default** to No, check that **Who sees Calls** is what you want, and click **Save settings**. To dismiss one spam number, use **Number classes** on the same tab and set **Auto-dismiss future calls** to Yes for it.
+
+        ### Change how long Phone waits to pair a call
+        **Intent pairing window (hours)** on the [Phone admin](/modules/phone/tabs/admin) tab is how long after someone clicks **Call** the call can start and still go on the matter they picked. It starts at 6.
+
+        A call that the provider reports late still pairs, because only its start time counts, so there's no need to make this longer for that. A long window can pair a later call to the same number with an earlier click, and put it on the wrong matter. It has to be more than zero, or you'll see "Intent window must be positive".
+
+        ### Bring in calls Togavsu missed
+        On the [Phone admin](/modules/phone/tabs/admin) tab, go to **Backfill**. Type the start under **From (ISO time)** and the end under **To (ISO time)**, written like 2027-01-15T08:00:00-06:00, and click **Request backfill**. The provider then sends the calls from that time again.
+
+        Calls brought in this way normally skip triage. The ones Phone can match show on their matter's **Calls and meetings** tab. How far back you can go depends on the provider.
+
+        ### When the firm has more than one phone provider
+        Phone uses the provider each person is mapped to under **Staff mapping** on the [Phone admin](/modules/phone/tabs/admin) tab. Someone mapped to two linked providers, or to none, may see "Choose a linked provider" when they call, so map each person to the one they use.
+
+        **Phone provider** and **Choose provider**, on the Phone admin and Softphone tabs, pick which provider's people or phone you're looking at right now. That choice isn't saved.
+
+        If the tab says no phone provider is linked, link one on [Administrative > Modules and marketplace](/admin?tab=modules), under Module service contracts.
+
     - id: agents
       title: Agent endpoints
       keywords: [api, agent, openapi]
