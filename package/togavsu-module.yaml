@@ -239,14 +239,13 @@ help:
         - "This call has no number to start intake from" means the caller's number was hidden. Start the lead in Intake and type what you know.
 
         ### Mark a number as spam, a vendor, or the court
-        On a call in the Calls page, pick a class under **Number class** and click **Classify number**. The classes include spam, solicitation, vendor, court_clerk, opposing_counsel_general, and client_matter.
+        On a call in the Calls page, pick a class under **Number class**, choose what happens to later calls under **Auto-dismiss future calls**, and click **Classify number**. The classes include spam, solicitation, vendor, court_clerk, opposing_counsel_general, and client_matter.
 
-        Be careful. While the firm's **Auto-dismiss default** is Yes, which is how it starts, classifying a number here dismisses every later call from it, whatever class you pick. That includes client_matter. Use this button for numbers you never want to see again.
-
-        To label a number and keep its calls coming, ask an admin to do it on the **Phone admin** tab with **Auto-dismiss future calls** set to No.
+        - **No, keep them in triage** only labels the number. Its calls keep coming. This is how it starts, unless an admin changed it.
+        - **Yes, dismiss them** takes every later call from the number out of triage, whatever class you picked. Use it for numbers you never want to see again, not for a client or a court.
 
         ### Calls from a client or a court stopped showing up
-        Someone may have classified the number, which can dismiss its later calls. An admin fixes it:
+        Someone may have classified the number with **Auto-dismiss future calls** set to Yes. Classify it again from one of its earlier calls with No, or have an admin fix it:
 
         1. Open the [Phone admin](/modules/phone/tabs/admin) tab and look for the number under **Number classes**. "Auto-dismiss true" means its calls are dismissed.
         2. Type the number under **Number**, pick its **Class**, and set **Auto-dismiss future calls** to No.
@@ -376,12 +375,12 @@ help:
 
         Attorney only closes the Calls page and the **Calls to triage** widget to staff. They keep the **Calls and meetings** tab on each matter.
 
-        Before you save, set the other boxes too. This form always opens on its first choices, not on what's saved, and saving sends all of them. The line that starts with Current access shows what's saved now.
+        The form opens on what's saved now, so the choices you don't touch stay as they are.
 
         ### Stop calls from being dismissed when someone classifies a number
-        **Auto-dismiss default** on the [Phone admin](/modules/phone/tabs/admin) tab decides what **Classify number** does on the Calls page. It starts at Yes, so any number classified there has its later calls dismissed, clients included.
+        **Auto-dismiss default** on the [Phone admin](/modules/phone/tabs/admin) tab decides which choice **Auto-dismiss future calls** starts on when someone classifies a number. It starts at No, so a classified number keeps its calls. Anyone can still pick the other choice for one number.
 
-        To change that, go to **Calls access and defaults**, set **Auto-dismiss default** to No, check that **Who sees Calls** is what you want, and click **Save settings**. To dismiss one spam number, use **Number classes** on the same tab and set **Auto-dismiss future calls** to Yes for it.
+        If yours is set to Yes and you don't want that, go to **Calls access and defaults**, set **Auto-dismiss default** to No, and click **Save settings**. Numbers already classified keep what they were given. Look for "Auto-dismiss true" under **Number classes** on the same tab.
 
         ### Change how long Phone waits to pair a call
         **Intent pairing window (hours)** on the [Phone admin](/modules/phone/tabs/admin) tab is how long after someone clicks **Call** the call can start and still go on the matter they picked. It starts at 6.
@@ -453,6 +452,6 @@ settings:
     options: [staff_and_attorney, attorney_only]
     default: staff_and_attorney
   - key: auto_dismiss_default
-    label: Auto-dismiss future calls when a number is classified for auto-dismiss
+    label: Start with Auto-dismiss future calls set to Yes when someone classifies a number
     type: bool
-    default: "true"
+    default: "false"

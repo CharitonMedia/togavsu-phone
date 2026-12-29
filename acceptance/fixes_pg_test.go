@@ -605,6 +605,7 @@ func TestDialOutcomesAndDefaultClassification(t *testing.T) {
 	fake.PlaceCallError = "unsupported"
 	k.want(k.clickToCall(coretest.Attorney, map[string]any{"to_e164": averyNumber, "matter_id": w.Matter}), http.StatusConflict)
 	k.want(k.do(coretest.Staff, "POST", "/api/numbers/classify", "", map[string]any{"e164": spamNumber, "class": "invalid"}), http.StatusUnprocessableEntity)
+	k.want(k.do(coretest.Admin, "POST", "/api/settings", "", map[string]any{"calls_page_access": "staff_and_attorney", "auto_dismiss_default": true, "intent_window_hours": 6}), http.StatusOK)
 	k.want(k.do(coretest.Staff, "POST", "/api/numbers/classify", "", map[string]any{"e164": spamNumber, "class": "spam"}), http.StatusOK)
 	k.pushPhoneEvent("call.completed", callCompleted("default-dismiss", spamNumber, map[string]any{"result": "no_answer"}))
 	_, _, _, state, _ := k.findCallByProviderID("default-dismiss")

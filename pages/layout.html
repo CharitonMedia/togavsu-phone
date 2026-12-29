@@ -4,6 +4,7 @@
 {{end}}
 {{define "foot"}}{{if .Next}}<p><a href="{{.Next}}">Next calls</a></p>{{end}}{{if .NextMeetings}}<p><a href="{{.NextMeetings}}">Next meetings</a></p>{{end}}</main></body></html>{{end}}
 {{define "auth"}}<input type="hidden" name="csrf" value="{{.Viewer.SessionCSRF}}"><input type="hidden" name="context" value="{{.Viewer.Token}}">{{end}}
+{{define "autodismiss"}}<label>Auto-dismiss future calls <select name="auto_dismiss"><option value="false">No, keep them in triage</option><option value="true"{{if .Saved "auto_dismiss_default" "true"}} selected{{end}}>Yes, dismiss them</option></select></label>{{end}}
 {{define "callrows"}}
 {{if .Calls}}{{range .Calls}}<article class="call"><h3>{{.ExternalNumberE164}} · {{.Result}}</h3><p><time datetime="{{.StartedAt}}">{{.Started}}</time> · {{.Direction}} · {{.TriageState}}</p>
 {{if .TriageNote}}<p>{{.TriageNote}}</p>{{end}}
@@ -15,7 +16,7 @@
 <form method="post" hx-post="{{prefix}}/api/calls/{{.ID}}/handled" action="{{prefix}}/api/calls/{{.ID}}/handled" hx-target="#action-result">{{template "auth" $}}<button>Mark handled</button></form>
 <form method="post" hx-post="{{prefix}}/api/calls/{{.ID}}/dismiss" action="{{prefix}}/api/calls/{{.ID}}/dismiss" hx-target="#action-result">{{template "auth" $}}<button>Dismiss</button></form>
 <form method="post" hx-post="{{prefix}}/api/calls/{{.ID}}/retry" action="{{prefix}}/api/calls/{{.ID}}/retry" hx-target="#action-result">{{template "auth" $}}<button>Retry pending artifacts</button></form></div>
-<form method="post" hx-post="{{prefix}}/api/numbers/classify" action="{{prefix}}/api/numbers/classify" hx-target="#action-result">{{template "auth" $}}<input type="hidden" name="e164" value="{{.ExternalNumberE164}}"><label>Number class <select name="class">{{range $.Classes}}<option>{{.}}</option>{{end}}</select></label><button>Classify number</button></form>
+<form method="post" hx-post="{{prefix}}/api/numbers/classify" action="{{prefix}}/api/numbers/classify" hx-target="#action-result">{{template "auth" $}}<input type="hidden" name="e164" value="{{.ExternalNumberE164}}"><label>Number class <select name="class">{{range $.Classes}}<option>{{.}}</option>{{end}}</select></label>{{template "autodismiss" $}}<button>Classify number</button></form>
 </article>{{end}}{{else}}<p>No calls to handle.</p>{{end}}
 {{end}}
 {{define "meetingrows"}}{{range .Meetings}}<article><h3>{{if .Topic}}{{.Topic}}{{else}}Meeting{{end}}</h3>{{if .CalendarWarning}}<p class="notice" role="alert">{{.CalendarWarning}}</p>{{end}}{{if .ProviderReviewNote}}<p class="notice" role="alert">{{.ProviderReviewNote}}</p>{{end}}<p>{{.Started}} · {{.TriageState}}</p>{{if .JoinURL}}<p><a href="{{.JoinURL}}" target="_blank" rel="noopener noreferrer">Join video meeting</a></p>{{end}}{{if and .TriageNote (ne .TriageNote .ProviderReviewNote)}}<p>{{.TriageNote}}</p>{{end}}{{range .Artifacts}}<p>{{.Kind}}: {{.Status}} {{.Detail}}</p>{{end}}
